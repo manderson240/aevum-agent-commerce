@@ -77,7 +77,7 @@ Because QDay Blockscout source verification is temporarily offline, exact deploy
 - `uv run python scripts/e2e_anvil_demo.py`: Compiles and deploys contracts to a live local Shanghai Anvil EVM, runs `confirm_payee_rpc`, and settles `250.00 tUSD8` on-chain.
 - `docker build -t aevum-agent-commerce . && docker run -p 8784:8784 aevum-agent-commerce`: Verified `/health`, live Chain `44005` `confirmPayee` (`reputation_ema_bps: 9200`, `total_evaluations: 1`), unverified address rejection (`0x...dEaD`), and `/api/activity` event decoding.
 - Companion ERC-8004 Registry ([`manderson240/erc8004-agent-reputation`](https://github.com/manderson240/erc8004-agent-reputation)): Shanghai-safe bytecode verified (`2` blobs), and 9 of 9 Foundry tests pass there. Its own pytest suite also passes (4 passed).
-- Walkthrough demo video (`147 s`, under 3 minutes, `2560x1440` H.264+AAC): [docs/aevum_commerce_demo.mp4](https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/aevum_commerce_demo.mp4).
+- Walkthrough demo video (`212 s`, `2560x1440` H.264+AAC): [docs/aevum_commerce_demo.mp4](https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/aevum_commerce_demo.mp4).
 
 ### Limits
 - Expected endpoint matching compares host names only. It does not prove who operates the host.

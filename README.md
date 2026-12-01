@@ -4,7 +4,7 @@ A quality-gated `tUSD8` escrow contract paired with an ERC-8004 Confirmation of 
 
 ![Aevum Agent Commerce Architecture](https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/architecture_diagram.png)
 
-Demo video (147 s, 2560x1440): https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/aevum_commerce_demo.mp4
+Demo video (212 s, 2560x1440): https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/aevum_commerce_demo.mp4
 
 ---
 
@@ -191,7 +191,7 @@ uv run pytest -q                           # 10 passed
 - Logo: [`docs/aevum_agent_commerce_logo.png`](docs/aevum_agent_commerce_logo.png)
 - Architecture diagram: [`docs/architecture_diagram.png`](docs/architecture_diagram.png)
 - Live Console Screenshot: [`docs/payee_ui_screenshot.png`](docs/payee_ui_screenshot.png)
-- Demo video (`147 s`, under 3 minutes): [`docs/aevum_commerce_demo.mp4`](docs/aevum_commerce_demo.mp4)
+- Demo video (`212 s`): [`docs/aevum_commerce_demo.mp4`](docs/aevum_commerce_demo.mp4)
 - Companion ERC-8004 Registry: [manderson240/erc8004-agent-reputation](https://github.com/manderson240/erc8004-agent-reputation)
 - Third-party dependency licenses: [`NOTICE.md`](NOTICE.md)
 
