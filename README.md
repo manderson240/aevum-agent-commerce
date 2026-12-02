@@ -24,7 +24,7 @@ docker run --rm -p 8784:8784 aevum-agent-commerce
 ### Option B: Local Foundry and Python verification
 
 ```bash
-# Solidity unit tests (8/8 including 256 fuzz runs)
+# Solidity unit tests (19/19 including 256 run fuzz tests)
 # Needs forge-std: forge install foundry-rs/forge-std --no-git
 forge test --no-match-path 'test/fork/*' -vv
 
@@ -49,9 +49,10 @@ Output from a run of the test commands above:
 
 ```text
 $ forge test --no-match-path 'test/fork/*'
+Suite result: ok. 11 passed; 0 failed; 0 skipped
 Suite result: ok. 8 passed; 0 failed; 0 skipped
 $ python3 scripts/check_shanghai.py
-OK: 6 bytecode blobs verified Shanghai-safe.
+OK: 8 bytecode blobs verified Shanghai-safe.
 $ forge test --match-path 'test/fork/*' --fork-url aevum
 [PASS] test_ForkConfirmPayeeAndRealTusd8Settlement() (gas: 3487710)
 [PASS] test_RealTusd8MetadataAndDomain() (gas: 43795)
@@ -105,6 +106,12 @@ sequenceDiagram
     end
 ```
 
+### Scoped session keys (`AevumSessionEscrow`, not deployed yet)
+
+`src/AevumSessionEscrow.sol` extends the escrow. A client calls `authorizeSession(key, cap, expiry)` with a tUSD8 cap and a unix expiry. That key can then call `createTaskEscrowFor(client, ...)` to open escrows funded from the client's tUSD8 allowance, until the cumulative cap is used or the expiry passes. The client calls `revokeSession(key)` to stop it at once. Escrows already opened stay as they are. The key can only open escrows. It cannot cancel, refund, settle or change settings, and a refund always goes to the client. Confirmation of Payee runs on every escrow the key opens, with the same revert message. Re-authorizing a key replaces its session and resets the spent amount. The cap counts what the key committed and does not go back up when an escrow is later refunded.
+
+`test/AevumSessionEscrow.t.sol` covers the cap (fuzzed), expiry (fuzzed and a warp past expiry), revocation, an unauthorized key, another client's funds, and Confirmation of Payee. I removed the cap check and the expiry check one at a time and the suite failed each time, then restored them.
+
 ### 2. Python SDK, chunked event reader and console API
 
 - [`sdk/aevum_agent.py`](sdk/aevum_agent.py):
@@ -123,7 +130,7 @@ sequenceDiagram
 
 ## Live QDay Aevum Chain `44005` deployment and receipts
 
-Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starter-kit) (`https://rpc-test.qday.info`, Chain ID `44005`, legacy Type-0 txs, `evm_version = "shanghai"`). Since QDay's Blockscout contract verifier is currently offline, the exact deployed contract source commits are linked below and recorded in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json):
+Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starter-kit) (`https://rpc-test.qday.info`, Chain ID `44005`, legacy Type-0 txs, `evm_version = "shanghai"`). Source on the explorer is not verified yet. The exact deployed source commits are linked below and recorded in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json):
 
 - **Participant / Oracle / Registered Worker**: `0x030e513B96A0B419942f4D6ECB250f172344585e`
 - **Live `tUSD8` Token**: [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) (`6` decimals, EIP-2612 + EIP-3009)
@@ -148,6 +155,12 @@ Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starte
 
 ---
 
+## Monetization path
+
+Nothing charges a fee today. The deployed escrow pays the full locked amount to the worker. The natural place for revenue is a small basis point fee taken from the amount at `completeTaskWithProof`, paid by the worker out of the escrow, or by the client on top of it. The other option is a flat fee for the Confirmation of Payee lookup and the quality oracle, paid to whoever runs the verifier. I have not picked a rate and have no usage data to base one on. A fee would be a new contract version and a new deploy, and would need the verifier oracle to be run by a party other than the buyer.
+
+---
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -165,17 +178,35 @@ Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starte
 ## Tests
 
 ```bash
-forge test --no-match-path 'test/fork/*'   # 8 passed
+forge test --no-match-path 'test/fork/*'   # 19 passed (8 escrow, 11 session key)
 uv run pytest -q                           # 10 passed
 ```
 
 ## Limits
+
+- **Session keys are not smart accounts**: I did not build ERC-4337, a bundler or a paymaster. A session key here is an ordinary address that the client authorizes inside the escrow contract. It covers a per key spend cap, an expiry and revocation. It does not cover gas sponsorship, batched calls, account recovery or signature validation for contract wallets. The client still needs a normal tUSD8 `approve` to the escrow, and the cap only limits what the key can pull through that allowance.
+- **Session keys are not live**: the deployed escrow has no session support. The session contract is tested but not deployed, so no explorer link exists for it.
+- **A session key can pay a worker it controls**: it may name itself as worker if that address passes Confirmation of Payee. The cap and expiry bound the loss. The registry check is the only identity control.
 
 - **Endpoint match is a host comparison**: `POST /api/confirm-payee` accepts an optional `expected_endpoint` and returns `endpoint_match` as `match`, `mismatch` or `unverified` by comparing host names with the registry record. It does not prove who runs that host. `tests/test_sdk.py` pins all three outcomes.
 
 - **Self-deployed ERC-8004 Registry**: Per the Aevum Starter Kit, QDay's protocol ERC-8004 registry is still in internal testing, so this project runs against my live Chain `44005` `ERC8004AgentRegistry` and can swap registries in one call via `setPayeeRegistry(address, bool)`.
 - **Single Verifier Oracle**: `completeTaskWithProof` checks one `verifierOracle` address. A production setup can point `setVerifierOracle` to a multi-sig or quorum verifier contract without changing escrow storage.
 - **Merchant & Agent Distribution Plan**: Teams installing the Python package (`sdk/aevum_agent.py`) or running the Docker image (`app/payee_ui.py`) drop Confirmation of Payee checks directly in front of invoice payouts, contractor streams, and autonomous agent tasks with zero key custody on the read path.
+
+---
+
+## Deployed and pending
+
+| Contract | Address on chain `44005` | State |
+|---|---|---|
+| `AevumAgentEscrow` | `0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64` | live, source not yet verified on the explorer |
+| `ERC8004AgentRegistry` | `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` | live, from the companion repo |
+| `AevumSessionEscrow` | none | pending deploy, tested locally only |
+
+Deploy the session version with `forge script script/DeploySession.s.sol --rpc-url aevum --legacy --account aevum-deployer --broadcast`. The live demo, receipts and screenshots above use the first row only.
+
+Explorer verification of the escrow is prepared in [`docs/verify/`](docs/verify/README.md). The runtime code matches the chain except for the immutable slot and the metadata hash, so it is a partial match. The request has not been sent.
 
 ---
 
