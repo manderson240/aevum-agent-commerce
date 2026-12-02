@@ -141,6 +141,8 @@ contract AevumSessionEscrowTest is Test {
         escrow.authorizeSession(key, 1, expiry, 0, 0);
         vm.expectRevert("Quality floor > 100%");
         escrow.authorizeSession(key, 1, expiry, 1 days, 10001);
+        vm.expectRevert("Quality floor must be greater than zero");
+        escrow.authorizeSession(key, 1, expiry, 1 days, 0);
         vm.stopPrank();
     }
 

@@ -35,6 +35,7 @@ contract AevumSessionEscrow is AevumAgentEscrow {
         require(cap > 0, "Cap must be greater than zero");
         require(expiry > block.timestamp, "Expiry must be in future");
         require(maxLockup > 0, "Max lockup must be greater than zero");
+        require(minQualityBps > 0, "Quality floor must be greater than zero");
         require(minQualityBps <= 10000, "Quality floor > 100%");
         sessions[msg.sender][key] =
             Session({cap: cap, spent: 0, expiry: expiry, maxLockup: maxLockup, minQualityBps: minQualityBps});
