@@ -15,23 +15,30 @@ contract AevumSessionEscrow is AevumAgentEscrow {
         uint256 cap; // total tUSD8 the key may commit across all escrows it opens
         uint256 spent; // tUSD8 committed so far
         uint256 expiry; // unix seconds, the key is dead at and after this time
+        uint256 maxLockup; // longest escrow deadline the key may set, in seconds from now
+        uint256 minQualityBps; // lowest quality threshold the key may set
     }
 
     mapping(address => mapping(address => Session)) public sessions; // client => key => session
 
-    event SessionAuthorized(address indexed client, address indexed key, uint256 cap, uint256 expiry);
+    event SessionAuthorized(address indexed client, address indexed key, uint256 cap, uint256 expiry, uint256 maxLockup, uint256 minQualityBps);
     event SessionRevoked(address indexed client, address indexed key);
     event SessionSpend(address indexed client, address indexed key, bytes32 indexed taskId, uint256 amount, uint256 spent);
 
     constructor(address _paymentToken, address _verifierOracle) AevumAgentEscrow(_paymentToken, _verifierOracle) {}
 
     /// @notice Authorize `key` to open escrows for msg.sender. Calling again replaces the session and resets spent to zero.
-    function authorizeSession(address key, uint256 cap, uint256 expiry) external {
+    function authorizeSession(address key, uint256 cap, uint256 expiry, uint256 maxLockup, uint256 minQualityBps)
+        external
+    {
         require(key != address(0) && key != msg.sender, "Invalid session key");
         require(cap > 0, "Cap must be greater than zero");
         require(expiry > block.timestamp, "Expiry must be in future");
-        sessions[msg.sender][key] = Session({cap: cap, spent: 0, expiry: expiry});
-        emit SessionAuthorized(msg.sender, key, cap, expiry);
+        require(maxLockup > 0, "Max lockup must be greater than zero");
+        require(minQualityBps <= 10000, "Quality floor > 100%");
+        sessions[msg.sender][key] =
+            Session({cap: cap, spent: 0, expiry: expiry, maxLockup: maxLockup, minQualityBps: minQualityBps});
+        emit SessionAuthorized(msg.sender, key, cap, expiry, maxLockup, minQualityBps);
     }
 
     /// @notice Client revokes a session key. Escrows it already opened stay as they are.
@@ -62,6 +69,9 @@ contract AevumSessionEscrow is AevumAgentEscrow {
         require(block.timestamp < s.expiry, "Session expired or not authorized");
         require(amount <= s.cap - s.spent, "Session cap exceeded");
         s.spent += amount;
+        require(worker != msg.sender, "Session key cannot be the worker");
+        require(deadline <= block.timestamp + s.maxLockup, "Deadline exceeds session max lockup");
+        require(minQualityBps >= s.minQualityBps, "Quality below session floor");
 
         require(tasks[taskId].status == TaskStatus.NONE, "Task ID already exists");
         require(worker != address(0), "Invalid worker address");

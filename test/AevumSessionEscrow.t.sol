@@ -30,7 +30,7 @@ contract AevumSessionEscrowTest is Test {
         token.approve(address(escrow), type(uint256).max);
         expiry = block.timestamp + 1 days;
         vm.prank(client);
-        escrow.authorizeSession(key, CAP, expiry);
+        escrow.authorizeSession(key, CAP, expiry, 1 days, 5000);
     }
 
     function _open(bytes32 id, address w, uint256 amount) internal {
@@ -65,7 +65,7 @@ contract AevumSessionEscrowTest is Test {
         vm.prank(key);
         if (a2 > CAP - a1) vm.expectRevert("Session cap exceeded");
         escrow.createTaskEscrowFor(client, "B", worker, a2, block.timestamp + 1 hours, 8000);
-        (,, uint256 spent) = escrow.sessions(client, key);
+        (, uint256 spent,,,) = escrow.sessions(client, key);
         assertLe(spent, CAP);
         assertLe(token.balanceOf(address(escrow)), CAP);
     }
@@ -132,18 +132,77 @@ contract AevumSessionEscrowTest is Test {
     function test_AuthorizeRejectsBadInput() public {
         vm.startPrank(client);
         vm.expectRevert("Cap must be greater than zero");
-        escrow.authorizeSession(key, 0, expiry);
+        escrow.authorizeSession(key, 0, expiry, 1 days, 0);
         vm.expectRevert("Expiry must be in future");
-        escrow.authorizeSession(key, 1, block.timestamp);
+        escrow.authorizeSession(key, 1, block.timestamp, 1 days, 0);
         vm.expectRevert("Invalid session key");
-        escrow.authorizeSession(client, 1, expiry);
+        escrow.authorizeSession(client, 1, expiry, 1 days, 0);
+        vm.expectRevert("Max lockup must be greater than zero");
+        escrow.authorizeSession(key, 1, expiry, 0, 0);
+        vm.expectRevert("Quality floor > 100%");
+        escrow.authorizeSession(key, 1, expiry, 1 days, 10001);
         vm.stopPrank();
     }
 
     function test_ReauthorizeResetsSpent() public {
         _open("A", worker, CAP);
         vm.prank(client);
-        escrow.authorizeSession(key, CAP, expiry);
+        escrow.authorizeSession(key, CAP, expiry, 1 days, 5000);
         assertEq(escrow.sessionRemaining(client, key), CAP);
+    }
+
+    function _registerKeyAsAgent() internal {
+        vm.prank(key);
+        registry.registerAgent(keccak256("K"), "https://key.example/v1", "ipfs://k", 9000);
+    }
+
+    function test_SelfWorkerRejected() public {
+        _registerKeyAsAgent();
+        vm.prank(key);
+        vm.expectRevert("Session key cannot be the worker");
+        escrow.createTaskEscrowFor(client, "A", key, CAP, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_ExploitSelfWorkerLockupBlocked() public {
+        _registerKeyAsAgent();
+        vm.prank(key);
+        vm.expectRevert("Session key cannot be the worker");
+        escrow.createTaskEscrowFor(client, "A", key, CAP, type(uint256).max, 0);
+    }
+
+    function test_ExploitPayAtAnyScoreBlocked() public {
+        // a floor of 5000 stops a key from setting minQualityBps 0 so that any oracle score pays
+        vm.prank(key);
+        vm.expectRevert("Quality below session floor");
+        escrow.createTaskEscrowFor(client, "A", worker, CAP, block.timestamp + 1 hours, 0);
+    }
+
+    function test_MaxDeadlineRejected() public {
+        vm.prank(key);
+        vm.expectRevert("Deadline exceeds session max lockup");
+        escrow.createTaskEscrowFor(client, "A", worker, CAP, type(uint256).max, 8000);
+    }
+
+    function test_DeadlineBeyondMaxLockupRejected() public {
+        vm.prank(key);
+        vm.expectRevert("Deadline exceeds session max lockup");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 days + 1, 8000);
+        vm.prank(key);
+        escrow.createTaskEscrowFor(client, "B", worker, 1, block.timestamp + 1 days, 8000);
+    }
+
+    function test_QualityBelowFloorRejected() public {
+        vm.prank(key);
+        vm.expectRevert("Quality below session floor");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 hours, 4999);
+        vm.prank(key);
+        escrow.createTaskEscrowFor(client, "B", worker, 1, block.timestamp + 1 hours, 5000);
+    }
+
+    function test_LockupIsBoundedByRefund() public {
+        _open("A", worker, CAP);
+        vm.warp(block.timestamp + 1 days);
+        escrow.refundExpiredEscrow("A");
+        assertEq(token.balanceOf(address(escrow)), 0);
     }
 }

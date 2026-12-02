@@ -24,7 +24,7 @@ docker run --rm -p 8784:8784 aevum-agent-commerce
 ### Option B: Local Foundry and Python verification
 
 ```bash
-# Solidity unit tests (19/19 including 256 run fuzz tests)
+# Solidity unit tests (26/26 including 256 run fuzz tests)
 # Needs forge-std: forge install foundry-rs/forge-std --no-git
 forge test --no-match-path 'test/fork/*' -vv
 
@@ -49,7 +49,7 @@ Output from a run of the test commands above:
 
 ```text
 $ forge test --no-match-path 'test/fork/*'
-Suite result: ok. 11 passed; 0 failed; 0 skipped
+Suite result: ok. 18 passed; 0 failed; 0 skipped
 Suite result: ok. 8 passed; 0 failed; 0 skipped
 $ python3 scripts/check_shanghai.py
 OK: 8 bytecode blobs verified Shanghai-safe.
@@ -108,9 +108,9 @@ sequenceDiagram
 
 ### Scoped session keys (`AevumSessionEscrow`, not deployed yet)
 
-`src/AevumSessionEscrow.sol` extends the escrow. A client calls `authorizeSession(key, cap, expiry)` with a tUSD8 cap and a unix expiry. That key can then call `createTaskEscrowFor(client, ...)` to open escrows funded from the client's tUSD8 allowance, until the cumulative cap is used or the expiry passes. The client calls `revokeSession(key)` to stop it at once. Escrows already opened stay as they are. The key can only open escrows. It cannot cancel, refund, settle or change settings, and a refund always goes to the client. Confirmation of Payee runs on every escrow the key opens, with the same revert message. Re-authorizing a key replaces its session and resets the spent amount. The cap counts what the key committed and does not go back up when an escrow is later refunded.
+`src/AevumSessionEscrow.sol` extends the escrow. A client calls `authorizeSession(key, cap, expiry, maxLockup, minQualityBps)` with a tUSD8 cap, a unix expiry, the longest escrow deadline the key may set (seconds from now) and the lowest quality threshold it may set. That key can then call `createTaskEscrowFor(client, ...)` to open escrows funded from the client's tUSD8 allowance, until the cumulative cap is used or the expiry passes. The client calls `revokeSession(key)` to stop it at once. Escrows already opened stay as they are. The key may not name itself as worker, may not set a deadline past `maxLockup` and may not set `minQualityBps` below the floor, so it cannot lock funds for good or make any oracle score pay out. The key can only open escrows. It cannot cancel, refund, settle or change settings, and a refund always goes to the client. Confirmation of Payee runs on every escrow the key opens, with the same revert message. Re-authorizing a key replaces its session and resets the spent amount. The cap counts what the key committed and does not go back up when an escrow is later refunded.
 
-`test/AevumSessionEscrow.t.sol` covers the cap (fuzzed), expiry (fuzzed and a warp past expiry), revocation, an unauthorized key, another client's funds, and Confirmation of Payee. I removed the cap check and the expiry check one at a time and the suite failed each time, then restored them.
+`test/AevumSessionEscrow.t.sol` covers the cap (fuzzed), expiry (fuzzed and a warp past expiry), revocation, an unauthorized key, another client's funds, Confirmation of Payee, and the lockup attack an independent review found (a registered key naming itself worker with a maximum deadline and zero quality threshold). I removed each of the five checks (cap, expiry, no self worker, max lockup, quality floor) one at a time and tests failed each time, then restored them.
 
 ### 2. Python SDK, chunked event reader and console API
 
@@ -178,7 +178,7 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 ## Tests
 
 ```bash
-forge test --no-match-path 'test/fork/*'   # 19 passed (8 escrow, 11 session key)
+forge test --no-match-path 'test/fork/*'   # 26 passed (8 escrow, 18 session key)
 uv run pytest -q                           # 10 passed
 ```
 
@@ -186,7 +186,7 @@ uv run pytest -q                           # 10 passed
 
 - **Session keys are not smart accounts**: I did not build ERC-4337, a bundler or a paymaster. A session key here is an ordinary address that the client authorizes inside the escrow contract. It covers a per key spend cap, an expiry and revocation. It does not cover gas sponsorship, batched calls, account recovery or signature validation for contract wallets. The client still needs a normal tUSD8 `approve` to the escrow, and the cap only limits what the key can pull through that allowance.
 - **Session keys are not live**: the deployed escrow has no session support. The session contract is tested but not deployed, so no explorer link exists for it.
-- **A session key can pay a worker it controls**: it may name itself as worker if that address passes Confirmation of Payee. The cap and expiry bound the loss. The registry check is the only identity control.
+- **A colluding worker is still possible**: the key cannot be the worker, but it can name a second address it controls if that address passes Confirmation of Payee. The loss is then bounded by the cap, the funds stay locked for at most `maxLockup`, and payout needs an oracle signed score at or above the quality floor. Choose a floor and lockup you can accept. The registry check is the only identity control.
 
 - **Endpoint match is a host comparison**: `POST /api/confirm-payee` accepts an optional `expected_endpoint` and returns `endpoint_match` as `match`, `mismatch` or `unverified` by comparing host names with the registry record. It does not prove who runs that host. `tests/test_sdk.py` pins all three outcomes.
 
