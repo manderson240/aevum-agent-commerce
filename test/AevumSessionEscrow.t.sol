@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import "forge-std/Test.sol";
+import "../src/MockUSD8.sol";
+import "../src/MockERC8004Registry.sol";
+import "../src/AevumSessionEscrow.sol";
+
+contract AevumSessionEscrowTest is Test {
+    MockUSD8 token;
+    MockERC8004Registry registry;
+    AevumSessionEscrow escrow;
+
+    address client = address(0x100);
+    address worker = address(0x200);
+    address unverified = address(0x300);
+    address key = address(0x400);
+    uint256 constant CAP = 100 * 10 ** 6;
+    uint256 expiry;
+
+    function setUp() public {
+        token = new MockUSD8();
+        registry = new MockERC8004Registry();
+        escrow = new AevumSessionEscrow(address(token), address(0xBEEF));
+        escrow.setPayeeRegistry(address(registry), true);
+        vm.prank(worker);
+        registry.registerAgent(keccak256("W"), "https://payee.example/v1", "ipfs://m", 9000);
+        token.mint(client, 1_000_000 * 10 ** 6);
+        vm.prank(client);
+        token.approve(address(escrow), type(uint256).max);
+        expiry = block.timestamp + 1 days;
+        vm.prank(client);
+        escrow.authorizeSession(key, CAP, expiry);
+    }
+
+    function _open(bytes32 id, address w, uint256 amount) internal {
+        vm.prank(key);
+        escrow.createTaskEscrowFor(client, id, w, amount, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_KeyOpensEscrowForClient() public {
+        _open("A", worker, 40 * 10 ** 6);
+        (address c, address w, uint256 amt,,, AevumAgentEscrow.TaskStatus st,,) = escrow.tasks("A");
+        assertEq(c, client);
+        assertEq(w, worker);
+        assertEq(amt, 40 * 10 ** 6);
+        assertEq(uint8(st), uint8(AevumAgentEscrow.TaskStatus.ACTIVE));
+        assertEq(escrow.sessionRemaining(client, key), 60 * 10 ** 6);
+        assertEq(token.balanceOf(address(escrow)), 40 * 10 ** 6);
+    }
+
+    function test_CapIsCumulative() public {
+        _open("A", worker, 60 * 10 ** 6);
+        vm.prank(key);
+        vm.expectRevert("Session cap exceeded");
+        escrow.createTaskEscrowFor(client, "B", worker, 41 * 10 ** 6, block.timestamp + 1 hours, 8000);
+        _open("B", worker, 40 * 10 ** 6);
+        assertEq(escrow.sessionRemaining(client, key), 0);
+    }
+
+    function testFuzz_CapNeverExceeded(uint256 a1, uint256 a2) public {
+        a1 = bound(a1, 1, CAP);
+        a2 = bound(a2, 1, 2 * CAP);
+        _open("A", worker, a1);
+        vm.prank(key);
+        if (a2 > CAP - a1) vm.expectRevert("Session cap exceeded");
+        escrow.createTaskEscrowFor(client, "B", worker, a2, block.timestamp + 1 hours, 8000);
+        (,, uint256 spent) = escrow.sessions(client, key);
+        assertLe(spent, CAP);
+        assertLe(token.balanceOf(address(escrow)), CAP);
+    }
+
+    function testFuzz_ExpiryEndsSession(uint256 dt) public {
+        dt = bound(dt, 0, 3 days);
+        vm.warp(block.timestamp + dt);
+        vm.prank(key);
+        if (block.timestamp >= expiry) vm.expectRevert("Session expired or not authorized");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_WarpPastExpiryBlocksKey() public {
+        vm.warp(expiry);
+        assertEq(escrow.sessionRemaining(client, key), 0);
+        vm.prank(key);
+        vm.expectRevert("Session expired or not authorized");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_RevokeStopsKeyButKeepsOpenEscrow() public {
+        _open("A", worker, 10 * 10 ** 6);
+        vm.prank(client);
+        escrow.revokeSession(key);
+        vm.prank(key);
+        vm.expectRevert("Session expired or not authorized");
+        escrow.createTaskEscrowFor(client, "B", worker, 1, block.timestamp + 1 hours, 8000);
+        (, , uint256 amt,,, AevumAgentEscrow.TaskStatus st,,) = escrow.tasks("A");
+        assertEq(amt, 10 * 10 ** 6);
+        assertEq(uint8(st), uint8(AevumAgentEscrow.TaskStatus.ACTIVE));
+    }
+
+    function test_UnauthorizedKeyAndOtherClientsSessionRejected() public {
+        vm.prank(address(0x999));
+        vm.expectRevert("Session expired or not authorized");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 hours, 8000);
+        // key authorized by client cannot spend another client's funds
+        address other = address(0x500);
+        token.mint(other, 1000);
+        vm.prank(other);
+        token.approve(address(escrow), type(uint256).max);
+        vm.prank(key);
+        vm.expectRevert("Session expired or not authorized");
+        escrow.createTaskEscrowFor(other, "A", worker, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_ConfirmationOfPayeeStillEnforced() public {
+        vm.prank(key);
+        vm.expectRevert("Payee not verified in ERC-8004 registry");
+        escrow.createTaskEscrowFor(client, "A", unverified, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_KeyCannotCancelAndClientRefundGoesToClient() public {
+        _open("A", worker, 10 * 10 ** 6);
+        vm.prank(key);
+        vm.expectRevert("Unauthorized cancellation");
+        escrow.cancelTask("A");
+        uint256 before = token.balanceOf(client);
+        vm.prank(client);
+        escrow.cancelTask("A");
+        assertEq(token.balanceOf(client), before + 10 * 10 ** 6);
+    }
+
+    function test_AuthorizeRejectsBadInput() public {
+        vm.startPrank(client);
+        vm.expectRevert("Cap must be greater than zero");
+        escrow.authorizeSession(key, 0, expiry);
+        vm.expectRevert("Expiry must be in future");
+        escrow.authorizeSession(key, 1, block.timestamp);
+        vm.expectRevert("Invalid session key");
+        escrow.authorizeSession(client, 1, expiry);
+        vm.stopPrank();
+    }
+
+    function test_ReauthorizeResetsSpent() public {
+        _open("A", worker, CAP);
+        vm.prank(client);
+        escrow.authorizeSession(key, CAP, expiry);
+        assertEq(escrow.sessionRemaining(client, key), CAP);
+    }
+}
