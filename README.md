@@ -70,6 +70,7 @@ $ uv run pytest -q
 ### 1. Smart Contracts
 
 - [`src/AevumAgentEscrow.sol`](src/AevumAgentEscrow.sol) (deployed commit: [`b9bb2f8b`](https://github.com/manderson240/aevum-agent-commerce/blob/b9bb2f8b45aef229fb688278f5bbe0a53f8faf6e/src/AevumAgentEscrow.sol))
+  - Commit `b9bb2f8` is on no branch. It is the commit I deployed from. `main` holds the same `src/AevumAgentEscrow.sol`, and `git diff b9bb2f8 HEAD -- src/AevumAgentEscrow.sol` is empty. The only change under `src/` since then is the added `src/AevumSessionEscrow.sol`, which is not deployed.
 - [`src/MockERC8004Registry.sol`](src/MockERC8004Registry.sol) / companion [`ERC8004AgentRegistry.sol`](https://github.com/manderson240/erc8004-agent-reputation/blob/86e2bc1f49b52a05000d1218b528381dcce5c873/src/ERC8004AgentRegistry.sol)
 
 Task states follow `NONE -> ACTIVE -> DELIVERED -> COMPLETED` (or `REFUNDED`):
@@ -124,6 +125,31 @@ sequenceDiagram
   - `GET /health`: Returns active mode (`live` / `offline`), `chain_id`, contract addresses, and per-task budget cap (`MAX_TASK_TUSD8`, default `1000.0`).
   - `GET /api/activity`: Returns recorded Chain `44005` receipts plus live `fetch_recent_events_rpc` escrow events.
   - `POST /api/confirm-payee`: Validates EVM address format (`Web3.is_address`) and runs pre-flight Confirmation of Payee lookup.
+
+Example, run locally in offline mode with no keys. `uv run python app/payee_ui.py --offline --port 8791`, then:
+
+```bash
+curl -s -X POST localhost:8791/api/confirm-payee \
+  -H 'Content-Type: application/json' \
+  -d '{"payee":"0x0000000000000000000000000000000000000200","expected_endpoint":"https://agent.example.com"}'
+```
+
+```json
+{
+  "payee": "0x0000000000000000000000000000000000000200",
+  "verified": true,
+  "agent_id": "0x1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+  "endpoint": "https://payee.example/v1",
+  "reputation_ema_bps": 9150,
+  "source": "local-directory",
+  "escrow_address": "0x1234567890123456789012345678901234567890",
+  "registry_address": "0x4595b33f41723c6f70F60adf05A69c8D2AB978e2",
+  "chain_id": 44005,
+  "endpoint_match": "mismatch"
+}
+```
+
+This reply comes from the built in sample directory (`source` is `local-directory`), so `reputation_ema_bps` is sample data and not a chain read. Without `--offline` the app reads Chain `44005`. An address that is not registered returns `"verified": false` with an empty `endpoint`. A malformed address returns `{"error": "Invalid EVM payee address"}`. The body key is `payee`.
   - `POST /api/prepare-escrow`: Enforces budget cap (`0 < amount_usd8 <= MAX_TASK_TUSD8`), score bounds (`0..10000`), and verified-payee gate before signing a completion proof.
 
 ---
@@ -139,6 +165,7 @@ Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starte
   - CREATE Tx: [`0xfbf843e0c4b3cb807872fabca096f8883bd3413d81dc193675af703163f2670d`](https://explorer-test.qday.info/tx/0xfbf843e0c4b3cb807872fabca096f8883bd3413d81dc193675af703163f2670d)
 - **Live `AevumAgentEscrow`**: [`0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64`](https://explorer-test.qday.info/address/0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64)
   - Source commit: [`src/AevumAgentEscrow.sol` @ `b9bb2f8`](https://github.com/manderson240/aevum-agent-commerce/blob/b9bb2f8b45aef229fb688278f5bbe0a53f8faf6e/src/AevumAgentEscrow.sol)
+  - Commit `b9bb2f8` is on no branch. It is the commit I deployed from. `main` holds the same `src/AevumAgentEscrow.sol`, and `git diff b9bb2f8 HEAD -- src/AevumAgentEscrow.sol` is empty. The only change under `src/` since then is the added `src/AevumSessionEscrow.sol`, which is not deployed.
   - CREATE Tx: [`0x456d4103e6c983dbcb3519dbd363428345fc0d8da48b3ca93fb135284eee461a`](https://explorer-test.qday.info/tx/0x456d4103e6c983dbcb3519dbd363428345fc0d8da48b3ca93fb135284eee461a)
   - `setPayeeRegistry` Config Tx: [`0xe5c10a87ddda1a661ab4f0df5899cfdd0c4224177ec9558cccce78c9993e5d51`](https://explorer-test.qday.info/tx/0xe5c10a87ddda1a661ab4f0df5899cfdd0c4224177ec9558cccce78c9993e5d51)
 

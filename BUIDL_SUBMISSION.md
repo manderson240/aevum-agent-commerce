@@ -73,8 +73,8 @@ Explorer source verification of the escrow is prepared in `docs/verify/` and not
 - **Live Unverified Payee Guardrail**: Calling `createTaskEscrow` targeting `0x000000000000000000000000000000000000dEaD` reverts on-chain with `"Payee not verified in ERC-8004 registry"`.
 
 ### Verification
-- `forge build --force && python3 scripts/check_shanghai.py`: all `6` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
-- `forge test --no-match-path 'test/fork/*' -vv`: 8 of 8 Foundry tests pass (including 256 fuzz runs).
+- `forge build --force && python3 scripts/check_shanghai.py`: all `8` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
+- `forge test --no-match-path 'test/fork/*' -vv`: 26 of 26 Foundry tests pass (8 escrow, 18 session key, including 256 fuzz runs).
 - `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 2 of 2 live QDay Aevum fork tests pass against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`).
 - `uv run pytest -q`: 10 of 10 tests pass (digest parity, ECDSA recovery, `<=1,000`-block chunking, XSS guard, budget cap, UI HTTP routes and expected endpoint matching).
 - `uv run python scripts/e2e_anvil_demo.py`: Compiles and deploys contracts to a live local Shanghai Anvil EVM, runs `confirm_payee_rpc`, and settles `250.00 tUSD8` on-chain.
