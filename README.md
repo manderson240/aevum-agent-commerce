@@ -1,10 +1,41 @@
 # Aevum Agent Commerce
 
-A quality-gated `tUSD8` escrow contract paired with an ERC-8004 Confirmation of Payee registry, Solidity-parity Python SDK with EIP-191 oracle signing and 1,000-block chunked event indexing, Docker-packaged live console, and local Anvil verification built for Aevum Builder Challenge #1 (Confirmation of Payee track).
+A `tUSD8` escrow that checks who you pay before it locks funds and releases them only for work an oracle scores above a floor. It runs on the Aevum testnet (chain `44005`) with an ERC-8004 registry, a Python SDK and a small web console. I built it solo for Aevum Builder Challenge #1, Confirmation of Payee track. For agent builders who pay other agents.
 
 ![Aevum Agent Commerce Architecture](https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/architecture_diagram.png)
 
 Demo video (212 s, 2560x1440): https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/aevum_commerce_demo.mp4
+
+---
+
+## For judges
+
+| Organizer criterion | Evidence |
+|---|---|
+| UX and presentation | Web console `app/payee_ui.py` ([screenshot](docs/payee_ui_screenshot.png)), one command `docker run`, [architecture diagram](docs/architecture_diagram.png), 212 s demo video |
+| Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
+| README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
+| Innovation | Payee check and oracle signed quality gate in one escrow. Delivery hash commitment blocks a unilateral cancel. Proofs are bound to chain id and contract |
+| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry and revocation: `src/AevumSessionEscrow.sol`, tested, not deployed. Spending limit: per key cap and `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 26 Foundry, 10 pytest, 2 fork tests. RPC calls have timeouts and retries |
+| Real-world utility and monetization path | [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
+| Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup` and a quality floor are checked on chain. `revokeSession` and `cancelTask` revoke. Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionSpend`) |
+
+Source verification on the explorer is not done. It is a step I have not run, prepared in [`docs/verify/`](docs/verify/README.md), and I expect a partial match. The session key contract is not deployed, so it has no explorer link.
+
+Read-only commands, values read on 2026-12-05 at block 4962830 (they change as the chain grows). They need [Foundry](https://book.getfoundry.sh/) for `cast` and sign nothing:
+
+```bash
+R=https://rpc-test.qday.info
+E=0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64
+cast call $E "requireVerifiedPayee()(bool)" --rpc-url $R          # true
+cast call $E "payeeRegistry()(address)" --rpc-url $R              # 0x4595b33f41723c6f70F60adf05A69c8D2AB978e2
+cast call $E "verifierOracle()(address)" --rpc-url $R             # 0x030e513B96A0B419942f4D6ECB250f172344585e
+cast call $E "confirmPayee(address)(bool,bytes32,string,uint256)" \
+  0x030e513B96A0B419942f4D6ECB250f172344585e --rpc-url $R         # true, agent id 0x2c7fb9c0..., endpoint, 9200
+cast call $E "confirmPayee(address)(bool,bytes32,string,uint256)" \
+  0x000000000000000000000000000000000000dEaD --rpc-url $R         # false, zero id, "", 0
+cast receipt 0xb4f5369b09372b263a2ef73475621ceb0b2479f6ef4c2771be6c113c9194e108 --rpc-url $R   # completeTaskWithProof, block 4118238
+```
 
 ---
 
@@ -184,7 +215,7 @@ Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starte
 
 ## Monetization path
 
-Nothing charges a fee today. The deployed escrow pays the full locked amount to the worker. The natural place for revenue is a small basis point fee taken from the amount at `completeTaskWithProof`, paid by the worker out of the escrow, or by the client on top of it. The other option is a flat fee for the Confirmation of Payee lookup and the quality oracle, paid to whoever runs the verifier. I have not picked a rate and have no usage data to base one on. A fee would be a new contract version and a new deploy, and would need the verifier oracle to be run by a party other than the buyer.
+Nothing charges a fee today. The deployed escrow pays the full locked amount to the worker. The natural place for revenue is a small basis point fee taken from the amount at `completeTaskWithProof`, paid by the worker out of the escrow, or by the client on top of it. The other option is a flat fee for the Confirmation of Payee lookup and the quality oracle, paid to whoever runs the verifier. I have not picked a rate and have no usage data to base one on. Teams would use the SDK (`sdk/aevum_agent.py`) or the Docker image (`app/payee_ui.py`) in front of invoice payouts, contractor payments and agent tasks. The read path needs no key. A fee would be a new contract version and a new deploy, and would need the verifier oracle to be run by a party other than the buyer.
 
 ---
 
@@ -220,12 +251,9 @@ uv run pytest -q                           # 10 passed
 - **Session keys are not smart accounts**: I did not build ERC-4337, a bundler or a paymaster. A session key here is an ordinary address that the client authorizes inside the escrow contract. It covers a per key spend cap, an expiry and revocation. It does not cover gas sponsorship, batched calls, account recovery or signature validation for contract wallets. The client still needs a normal tUSD8 `approve` to the escrow, and the cap only limits what the key can pull through that allowance.
 - **Session keys are not live**: the deployed escrow has no session support. The session contract is tested but not deployed, so no explorer link exists for it.
 - **A colluding worker is still possible**: the key cannot be the worker, but it can name a second address it controls if that address passes Confirmation of Payee. The loss is then bounded by the cap, the funds stay locked for at most `maxLockup`, and payout needs an oracle signed score at or above the quality floor. Choose a floor and lockup you can accept. The registry check is the only identity control.
-
 - **Endpoint match is a host comparison**: `POST /api/confirm-payee` accepts an optional `expected_endpoint` and returns `endpoint_match` as `match`, `mismatch` or `unverified` by comparing host names with the registry record. It does not prove who runs that host. `tests/test_sdk.py` pins all three outcomes.
-
 - **Self-deployed ERC-8004 Registry**: Per the Aevum Starter Kit, QDay's protocol ERC-8004 registry is still in internal testing, so this project runs against my live Chain `44005` `ERC8004AgentRegistry` and can swap registries in one call via `setPayeeRegistry(address, bool)`.
 - **Single Verifier Oracle**: `completeTaskWithProof` checks one `verifierOracle` address. A production setup can point `setVerifierOracle` to a multi-sig or quorum verifier contract without changing escrow storage.
-- **Merchant & Agent Distribution Plan**: Teams installing the Python package (`sdk/aevum_agent.py`) or running the Docker image (`app/payee_ui.py`) drop Confirmation of Payee checks directly in front of invoice payouts, contractor streams, and autonomous agent tasks with zero key custody on the read path.
 
 ---
 
