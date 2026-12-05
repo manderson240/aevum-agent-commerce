@@ -16,7 +16,7 @@ Demo video (212 s, 2560x1440): https://raw.githubusercontent.com/manderson240/ae
 | Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
 | README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
 | Innovation | Payee check and oracle signed quality gate in one escrow. Delivery hash commitment blocks a unilateral cancel. Proofs are bound to chain id and contract |
-| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, not deployed. Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 32 Foundry, 23 pytest, 2 fork tests. RPC calls have timeouts and retries |
+| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, not deployed. Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 33 Foundry, 28 pytest, 2 fork tests. RPC calls have timeouts and retries |
 | Real-world utility and monetization path | [Pre-payment check](#pre-payment-check): a go or no-go command an agent runs before it funds an escrow, exit code 0 or 1, usable in front of invoice payouts. [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
 | Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited or removed lines are detected). `revokeSession` and `cancelTask` revoke. Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
 
@@ -55,7 +55,7 @@ docker run --rm -p 8784:8784 aevum-agent-commerce
 ### Option B: Local Foundry and Python verification
 
 ```bash
-# Solidity unit tests (32/32 including 256 run fuzz tests)
+# Solidity unit tests (33/33 including 256 run fuzz tests)
 # Needs forge-std: forge install foundry-rs/forge-std --no-git
 forge test --no-match-path 'test/fork/*' -vv
 
@@ -65,7 +65,7 @@ python3 scripts/check_shanghai.py
 # Live QDay Aevum fork tests against real tUSD8 (Chain 44005, no faucet funds needed)
 forge test --match-path 'test/fork/*' --fork-url aevum -vv
 
-# Python SDK, Confirmation of Payee UI and guardrail and precheck tests (23/23)
+# Python SDK, Confirmation of Payee UI and guardrail and precheck tests (28/28)
 uv sync --all-extras
 uv run pytest -q
 
@@ -80,7 +80,7 @@ Output from a run of the test commands above:
 
 ```text
 $ forge test --no-match-path 'test/fork/*'
-Suite result: ok. 24 passed; 0 failed; 0 skipped
+Suite result: ok. 25 passed; 0 failed; 0 skipped
 Suite result: ok. 8 passed; 0 failed; 0 skipped
 $ python3 scripts/check_shanghai.py
 OK: 8 bytecode blobs verified Shanghai-safe.
@@ -89,7 +89,7 @@ $ forge test --match-path 'test/fork/*' --fork-url aevum
 [PASS] test_RealTusd8MetadataAndDomain() (gas: 43795)
 Suite result: ok. 2 passed; 0 failed; 0 skipped
 $ uv run pytest -q
-23 passed in 1.9s
+28 passed in 1.9s
 ```
 
 ![Confirmation of Payee Web Console Screenshot](docs/payee_ui_screenshot.png)
@@ -142,7 +142,7 @@ sequenceDiagram
 
 `src/AevumSessionEscrow.sol` extends the escrow. A client calls `authorizeSession(key, cap, expiry, maxLockup, minQualityBps)` with a tUSD8 cap, a unix expiry, the longest escrow deadline the key may set (seconds from now) and the lowest quality threshold it may set, which must be above zero. That key can then call `createTaskEscrowFor(client, ...)` to open escrows funded from the client's tUSD8 allowance, until the cumulative cap is used or the expiry passes. The client calls `revokeSession(key)` to stop it at once. Escrows already opened stay as they are. The client must also name each worker the key may pay with `allowSessionWorker(key, worker)`. The list is empty at the start of every session, and a revoke or a new `authorizeSession` empties it again, so an old worker cannot come back. `disallowSessionWorker` removes one. The key may not name itself as worker, may not pay a worker outside that list, may not set a deadline past `maxLockup` and may not set `minQualityBps` below the floor, so it cannot lock funds for good or make any oracle score pay out. The key can only open escrows. It cannot cancel, refund, settle or change settings, and a refund always goes to the client. Confirmation of Payee runs on every escrow the key opens, with the same revert message. Re-authorizing a key replaces its session and resets the spent amount. The cap counts what the key committed and does not go back up when an escrow is later refunded.
 
-`test/AevumSessionEscrow.t.sol` covers the cap (fuzzed), expiry (fuzzed and a warp past expiry), revocation, an unauthorized key, another client's funds, Confirmation of Payee, and the lockup attack an independent review found (a registered key naming itself worker with a maximum deadline and zero quality threshold). I removed each of the five checks (cap, expiry, no self worker, max lockup, quality floor) one at a time and tests failed each time, then restored them.
+`test/AevumSessionEscrow.t.sol` covers the cap (fuzzed), expiry (fuzzed and a warp past expiry), revocation, an unauthorized key, another client's funds, Confirmation of Payee, and the lockup attack an independent review found (a registered key naming itself worker with a maximum deadline and zero quality threshold). I removed each of the six checks (cap, expiry, no self worker, max lockup, quality floor, worker allowlist) one at a time and tests failed each time, then restored them.
 
 ### 2. Python SDK, chunked event reader and console API
 
@@ -213,7 +213,7 @@ Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starte
 
 ## Pre-payment check
 
-`sdk/precheck.py` is the go or no-go an agent runs before it funds an escrow. It needs no key and sends nothing. It runs the Confirmation of Payee lookup, compares the endpoint you expected with the one in the registry, and applies a policy: a per task cap, a cumulative cap, an optional payee allowlist and a revoke switch. Exit code `0` means allow and `1` means deny, so a payout script can gate on it. Every decision, allowed or denied, is appended to a JSONL ledger where each row holds the hash of the row before. The cumulative cap is read back from that ledger, so it holds across separate runs. A ledger that fails its own check denies everything.
+`sdk/precheck.py` is the go or no-go an agent runs before it funds an escrow. It needs no key and sends nothing. It runs the Confirmation of Payee lookup, compares the endpoint you expected with the one in the registry, and applies a policy: a per task cap, a cumulative cap, an optional payee allowlist and a revoke switch. Exit code `0` means allow and `1` means deny, so a payout script can gate on it. Every decision, allowed or denied, is appended to a JSONL ledger where each row holds the hash of the row before. The cumulative cap is read back from that ledger, and it is read under an exclusive file lock (`fcntl.flock` on a sidecar `.lock` file), so parallel processes on one machine cannot overspend it. The lock does not work across machines or on a network file system. A ledger that fails its own check denies everything.
 
 ```bash
 uv run python -m sdk.precheck 0x0000000000000000000000000000000000000200 --offline \
@@ -256,8 +256,8 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 ## Tests
 
 ```bash
-forge test --no-match-path 'test/fork/*'   # 32 passed (8 escrow, 24 session key)
-uv run pytest -q                           # 23 passed
+forge test --no-match-path 'test/fork/*'   # 33 passed (8 escrow, 25 session key)
+uv run pytest -q                           # 28 passed
 ```
 
 ## Limits
@@ -265,7 +265,7 @@ uv run pytest -q                           # 23 passed
 - **Session keys are not smart accounts**: I did not build ERC-4337, a bundler or a paymaster. A session key here is an ordinary address that the client authorizes inside the escrow contract. It covers a per key spend cap, an expiry and revocation. It does not cover gas sponsorship, batched calls, account recovery or signature validation for contract wallets. The client still needs a normal tUSD8 `approve` to the escrow, and the cap only limits what the key can pull through that allowance.
 - **Session keys are not live**: the deployed escrow has no session support. The session contract is tested but not deployed, so no explorer link exists for it.
 - **A colluding worker needs the client's help**: the key can only pay workers on the client's allowlist, so it cannot invent a second address. If the client lists a worker the key controls, the loss is bounded by the cap, the funds stay locked for at most `maxLockup`, and payout needs an oracle signed score at or above the quality floor. The allowlist is empty until the client fills it, so a session that has no worker listed pays nobody.
-- **The precheck is advice, not enforcement**: `sdk/precheck.py` signs and sends nothing, so an agent that skips it is not stopped. Only the session contract enforces on chain, and it is not deployed. The cumulative cap counts approved checks, not transfers, and a denied check uses no budget. The ledger detects an edited line and a removed line that has a later line after it. It cannot detect a rewrite that recomputes every hash, or a cut at the tail. Reputation in the registry is set by the payee that registers, so the precheck does not use it as a floor.
+- **The precheck is advice, not enforcement**: `sdk/precheck.py` signs and sends nothing, so an agent that skips it is not stopped. Only the session contract enforces on chain, and it is not deployed. The cumulative cap counts approved checks, not transfers, and a denied check uses no budget. The ledger detects an edited line and a removed line that has a later line after it. It cannot detect a rewrite that recomputes every hash, or a cut at the tail. Cutting a revoke row from the tail, or deleting the ledger file, re-enables payment. Reputation in the registry is set by the payee that registers, so the precheck does not use it as a floor.
 - **Endpoint match is a host comparison**: `POST /api/confirm-payee` accepts an optional `expected_endpoint` and returns `endpoint_match` as `match`, `mismatch` or `unverified` by comparing host names with the registry record. It does not prove who runs that host. `tests/test_sdk.py` pins all three outcomes.
 - **Self-deployed ERC-8004 Registry**: Per the Aevum Starter Kit, QDay's protocol ERC-8004 registry is still in internal testing, so this project runs against my live Chain `44005` `ERC8004AgentRegistry` and can swap registries in one call via `setPayeeRegistry(address, bool)`.
 - **Single Verifier Oracle**: `completeTaskWithProof` checks one `verifierOracle` address. A production setup can point `setVerifierOracle` to a multi-sig or quorum verifier contract without changing escrow storage.
