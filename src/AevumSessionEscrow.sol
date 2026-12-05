@@ -7,7 +7,7 @@ import "./AevumAgentEscrow.sol";
  * @title AevumSessionEscrow
  * @notice The same escrow, plus scoped session keys. A client authorizes a key with a tUSD8 spend cap
  * and an expiry. That key may open escrows on the client's behalf until the cap or expiry is hit.
- * The client can revoke at any time. A session key can only open escrows. It cannot cancel, refund,
+ * The key may only pay workers the client allowlisted for the current session. The client can revoke at any time. A session key can only open escrows. It cannot cancel, refund,
  * settle or change any setting. Confirmation of Payee runs unchanged on every escrow it opens.
  */
 contract AevumSessionEscrow is AevumAgentEscrow {
@@ -20,9 +20,13 @@ contract AevumSessionEscrow is AevumAgentEscrow {
     }
 
     mapping(address => mapping(address => Session)) public sessions; // client => key => session
+    // Bumped on every authorize and revoke, so a worker list written for one session is dead in the next.
+    mapping(address => mapping(address => uint256)) public sessionEpoch;
+    mapping(bytes32 => bool) private _workerAllowed; // keccak(client, key, epoch, worker)
 
     event SessionAuthorized(address indexed client, address indexed key, uint256 cap, uint256 expiry, uint256 maxLockup, uint256 minQualityBps);
     event SessionRevoked(address indexed client, address indexed key);
+    event SessionWorkerSet(address indexed client, address indexed key, address indexed worker, bool allowed);
     event SessionSpend(address indexed client, address indexed key, bytes32 indexed taskId, uint256 amount, uint256 spent);
 
     constructor(address _paymentToken, address _verifierOracle) AevumAgentEscrow(_paymentToken, _verifierOracle) {}
@@ -37,6 +41,7 @@ contract AevumSessionEscrow is AevumAgentEscrow {
         require(maxLockup > 0, "Max lockup must be greater than zero");
         require(minQualityBps > 0, "Quality floor must be greater than zero");
         require(minQualityBps <= 10000, "Quality floor > 100%");
+        sessionEpoch[msg.sender][key]++;
         sessions[msg.sender][key] =
             Session({cap: cap, spent: 0, expiry: expiry, maxLockup: maxLockup, minQualityBps: minQualityBps});
         emit SessionAuthorized(msg.sender, key, cap, expiry, maxLockup, minQualityBps);
@@ -46,7 +51,30 @@ contract AevumSessionEscrow is AevumAgentEscrow {
     function revokeSession(address key) external {
         require(sessions[msg.sender][key].expiry != 0, "No such session");
         delete sessions[msg.sender][key];
+        sessionEpoch[msg.sender][key]++;
         emit SessionRevoked(msg.sender, key);
+    }
+
+    function _workerSlot(address client, address key, address worker) internal view returns (bytes32) {
+        return keccak256(abi.encode(client, key, sessionEpoch[client][key], worker));
+    }
+
+    /// @notice Name a worker the key may pay in its current session. A new session starts with an empty list.
+    function allowSessionWorker(address key, address worker) external {
+        require(sessions[msg.sender][key].expiry != 0, "No such session");
+        _workerAllowed[_workerSlot(msg.sender, key, worker)] = true;
+        emit SessionWorkerSet(msg.sender, key, worker, true);
+    }
+
+    /// @notice Remove a worker from the key's current session list.
+    function disallowSessionWorker(address key, address worker) external {
+        require(sessions[msg.sender][key].expiry != 0, "No such session");
+        _workerAllowed[_workerSlot(msg.sender, key, worker)] = false;
+        emit SessionWorkerSet(msg.sender, key, worker, false);
+    }
+
+    function isSessionWorker(address client, address key, address worker) public view returns (bool) {
+        return _workerAllowed[_workerSlot(client, key, worker)];
     }
 
     /// @notice tUSD8 the key can still commit for `client`, zero when expired or revoked.
@@ -71,6 +99,7 @@ contract AevumSessionEscrow is AevumAgentEscrow {
         require(amount <= s.cap - s.spent, "Session cap exceeded");
         s.spent += amount;
         require(worker != msg.sender, "Session key cannot be the worker");
+        require(isSessionWorker(client, msg.sender, worker), "Worker not allowed for session");
         require(deadline <= block.timestamp + s.maxLockup, "Deadline exceeds session max lockup");
         require(minQualityBps >= s.minQualityBps, "Quality below session floor");
 

@@ -31,6 +31,8 @@ contract AevumSessionEscrowTest is Test {
         expiry = block.timestamp + 1 days;
         vm.prank(client);
         escrow.authorizeSession(key, CAP, expiry, 1 days, 5000);
+        vm.prank(client);
+        escrow.allowSessionWorker(key, worker);
     }
 
     function _open(bytes32 id, address w, uint256 amount) internal {
@@ -113,6 +115,8 @@ contract AevumSessionEscrowTest is Test {
     }
 
     function test_ConfirmationOfPayeeStillEnforced() public {
+        vm.prank(client);
+        escrow.allowSessionWorker(key, unverified);
         vm.prank(key);
         vm.expectRevert("Payee not verified in ERC-8004 registry");
         escrow.createTaskEscrowFor(client, "A", unverified, 1, block.timestamp + 1 hours, 8000);
@@ -206,5 +210,74 @@ contract AevumSessionEscrowTest is Test {
         vm.warp(block.timestamp + 1 days);
         escrow.refundExpiredEscrow("A");
         assertEq(token.balanceOf(address(escrow)), 0);
+    }
+
+    // Per session worker allowlist. A key may only pay workers the client named for the current session.
+
+    address other = address(0x500);
+
+    function _registerOther() internal {
+        vm.prank(other);
+        registry.registerAgent(keccak256("O"), "https://other.example/v1", "ipfs://o", 9000);
+    }
+
+    function test_UnlistedVerifiedWorkerRejected() public {
+        _registerOther();
+        vm.prank(key);
+        vm.expectRevert("Worker not allowed for session");
+        escrow.createTaskEscrowFor(client, "A", other, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_ClientCanAddAndRemoveWorker() public {
+        _registerOther();
+        vm.prank(client);
+        escrow.allowSessionWorker(key, other);
+        _open("A", other, 1);
+        vm.prank(client);
+        escrow.disallowSessionWorker(key, other);
+        vm.prank(key);
+        vm.expectRevert("Worker not allowed for session");
+        escrow.createTaskEscrowFor(client, "B", other, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_AllowlistDoesNotSurviveRevokeAndReauthorize() public {
+        vm.prank(client);
+        escrow.revokeSession(key);
+        vm.prank(client);
+        escrow.authorizeSession(key, CAP, expiry, 1 days, 5000);
+        vm.prank(key);
+        vm.expectRevert("Worker not allowed for session");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_AllowlistDoesNotSurviveReauthorizeInPlace() public {
+        vm.prank(client);
+        escrow.authorizeSession(key, CAP, expiry, 1 days, 5000);
+        vm.prank(key);
+        vm.expectRevert("Worker not allowed for session");
+        escrow.createTaskEscrowFor(client, "A", worker, 1, block.timestamp + 1 hours, 8000);
+    }
+
+    function test_AllowRequiresLiveSession() public {
+        vm.prank(client);
+        vm.expectRevert("No such session");
+        escrow.allowSessionWorker(address(0x999), worker);
+        vm.prank(client);
+        escrow.revokeSession(key);
+        vm.prank(client);
+        vm.expectRevert("No such session");
+        escrow.allowSessionWorker(key, worker);
+    }
+
+    function test_OtherClientsAllowlistDoesNotApply() public {
+        address client2 = address(0x600);
+        token.mint(client2, CAP);
+        vm.startPrank(client2);
+        token.approve(address(escrow), type(uint256).max);
+        escrow.authorizeSession(key, CAP, expiry, 1 days, 5000);
+        vm.stopPrank();
+        vm.prank(key);
+        vm.expectRevert("Worker not allowed for session");
+        escrow.createTaskEscrowFor(client2, "A", worker, 1, block.timestamp + 1 hours, 8000);
     }
 }
