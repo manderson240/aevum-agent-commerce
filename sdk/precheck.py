@@ -13,6 +13,7 @@ import fcntl
 import hashlib
 import json
 import math
+import os
 import sys
 import time
 from contextlib import contextmanager
@@ -25,6 +26,19 @@ from sdk.aevum_agent import AevumAgentCommerce, PayeeConfirmation, match_expecte
 GENESIS = "0" * 64
 
 
+class LedgerError(ValueError):
+    """The ledger cannot be read or extended safely."""
+
+
+def _finite_number(x: object) -> bool:
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
+
+
 @dataclass(frozen=True)
 class Policy:
     per_task_cap: float = 1000.0
@@ -33,8 +47,10 @@ class Policy:
 
     def __post_init__(self) -> None:
         for cap in (self.per_task_cap, self.total_cap):
-            if not math.isfinite(cap) or cap <= 0:
+            if not _finite_number(cap) or cap <= 0:
                 raise ValueError("caps must be finite and above zero")
+        if isinstance(self.allowed_payees, (str, bytes)):
+            raise ValueError("allowed_payees must be a collection of addresses, not a string")
         object.__setattr__(self, "allowed_payees", frozenset(p.lower() for p in self.allowed_payees))
 
 
@@ -52,7 +68,7 @@ class Ledger:
     def lock(self) -> Iterator[None]:
         """Exclusive lock for read, decide and append, so parallel processes cannot overspend."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(str(self.path) + ".lock", "w") as fh:
+        with open(os.path.realpath(self.path) + ".lock", "w") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
             try:
                 yield
@@ -102,6 +118,8 @@ class Ledger:
 
     def revoke(self) -> None:
         with self.lock():
+            if not self.verify()[0]:
+                raise LedgerError("ledger tampered, cannot revoke")
             self._append(kind="revoke")
 
 
@@ -132,7 +150,7 @@ def _decide(
         reasons.append("policy revoked")
     if not conf.verified:
         reasons.append("payee not verified")
-    if not isinstance(amount, (int, float)) or not math.isfinite(amount) or amount <= 0:
+    if not _finite_number(amount) or amount <= 0:
         reasons.append("amount must be a positive number")
     else:
         if amount > policy.per_task_cap:
@@ -145,7 +163,7 @@ def _decide(
         reasons.append("endpoint mismatch")
     out = {"allow": not reasons, "reasons": reasons, "payee": conf.payee, "amount": amount}
     # NaN is not valid JSON, so the ledger stores the amount as a string when it is not finite.
-    logged = amount if isinstance(amount, (int, float)) and math.isfinite(amount) else str(amount)
+    logged = amount if _finite_number(amount) and abs(amount) < 1e15 else str(amount)
     ledger._append(kind="decision", payee=conf.payee, amount=logged, allow=out["allow"], reasons=reasons)
     return out
 
@@ -177,7 +195,11 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ledger_ok": ok, "bad_line": line}))
         return 0 if ok else 1
     if a.revoke:
-        ledger.revoke()
+        try:
+            ledger.revoke()
+        except LedgerError as exc:
+            print(json.dumps({"revoked": False, "error": str(exc)}))
+            return 1
         print(json.dumps({"revoked": True}))
         return 0
     from app.payee_ui import SAMPLE_DIRECTORY, build_client  # lazy, keeps sdk free of app imports

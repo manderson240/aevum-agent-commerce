@@ -160,3 +160,52 @@ def test_valid_json_but_not_an_object_fails_closed(tmp_path: Path) -> None:
 def test_allowlist_is_lowercased_by_policy_itself(tmp_path: Path) -> None:
     pol = Policy(allowed_payees=frozenset({"0xABC"}))
     assert precheck(GOOD, 1, pol, _ledger(tmp_path))["allow"] is True
+
+
+def _sym_worker(args: tuple[str, int]) -> bool:
+    path, amount = args
+    return precheck(GOOD, amount, Policy(per_task_cap=100, total_cap=100), Ledger(path))["allow"]
+
+
+def test_symlinked_ledger_path_shares_the_same_lock(tmp_path: Path) -> None:
+    import multiprocessing as mp
+
+    real = tmp_path / "real.jsonl"
+    link = tmp_path / "link.jsonl"
+    link.symlink_to(real)
+    jobs = [(str(real if i % 2 else link), 60) for i in range(16)]
+    with mp.get_context("fork").Pool(8) as pool:
+        allowed = pool.map(_sym_worker, jobs)
+    led = Ledger(real)
+    assert sum(allowed) == 1
+    assert led.spent() == 60 and led.verify() == (True, 0)
+
+
+def test_bool_and_huge_amounts_denied(tmp_path: Path) -> None:
+    pol = Policy(per_task_cap=50, total_cap=100)
+    assert precheck(GOOD, True, pol, _ledger(tmp_path))["allow"] is False
+    out = precheck(GOOD, 10**400, pol, _ledger(tmp_path))
+    assert out["allow"] is False and "amount must be a positive number" in out["reasons"]
+
+
+def test_bool_caps_and_string_allowlist_rejected() -> None:
+    import pytest
+
+    with pytest.raises(ValueError):
+        Policy(total_cap=True)
+    with pytest.raises(ValueError):
+        Policy(per_task_cap=10**400)
+    with pytest.raises(ValueError):
+        Policy(allowed_payees="0xabc")  # type: ignore[arg-type]
+
+
+def test_revoke_on_a_corrupt_ledger_fails_cleanly(tmp_path: Path) -> None:
+    import pytest
+
+    from sdk.precheck import LedgerError
+
+    led = _ledger(tmp_path)
+    led.path.write_text("not json\n")
+    with pytest.raises(LedgerError):
+        led.revoke()
+    assert main(["x", "--revoke", "--ledger", str(led.path)]) == 1
