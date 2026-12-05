@@ -113,3 +113,50 @@ def test_cli_exit_code_and_output(tmp_path: Path, capsys) -> None:
     assert json.loads(capsys.readouterr().out)["allow"] is True
     assert main(args + ["--amount", "95"]) == 1
     assert "over total cap" in json.loads(capsys.readouterr().out)["reasons"]
+
+
+def _worker(args: tuple[str, int]) -> bool:
+    path, amount = args
+    return precheck(GOOD, amount, Policy(per_task_cap=100, total_cap=100), Ledger(path))["allow"]
+
+
+def test_concurrent_processes_cannot_beat_the_cumulative_cap(tmp_path: Path) -> None:
+    import multiprocessing as mp
+
+    path = str(tmp_path / "c.jsonl")
+    with mp.get_context("fork").Pool(8) as pool:
+        allowed = pool.map(_worker, [(path, 40)] * 8)
+    led = Ledger(path)
+    assert sum(allowed) == 2
+    assert led.spent() == 80
+    assert led.verify() == (True, 0)
+
+
+def test_non_finite_or_nonpositive_caps_rejected() -> None:
+    import pytest
+
+    for bad in (float("nan"), float("inf"), 0.0, -1.0):
+        with pytest.raises(ValueError):
+            Policy(per_task_cap=bad)
+        with pytest.raises(ValueError):
+            Policy(total_cap=bad)
+
+
+def test_cli_rejects_nan_cap(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(SystemExit):
+        main(["0x0000000000000000000000000000000000000200", "--offline", "--total-cap", "nan", "--ledger", str(tmp_path / "x")])
+
+
+def test_valid_json_but_not_an_object_fails_closed(tmp_path: Path) -> None:
+    led = _ledger(tmp_path)
+    led.path.write_text("[1]\n")
+    assert led.verify() == (False, 1)
+    out = precheck(GOOD, 1, Policy(), led)
+    assert out["allow"] is False and "ledger tampered" in out["reasons"]
+
+
+def test_allowlist_is_lowercased_by_policy_itself(tmp_path: Path) -> None:
+    pol = Policy(allowed_payees=frozenset({"0xABC"}))
+    assert precheck(GOOD, 1, pol, _ledger(tmp_path))["allow"] is True

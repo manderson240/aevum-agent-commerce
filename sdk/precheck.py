@@ -2,21 +2,23 @@
 
 It combines the ERC-8004 Confirmation of Payee result, the endpoint the sender expected
 and a spending policy. Every decision is appended to a hash chained JSONL ledger, and the
-cumulative cap is read back from that ledger, so it holds across processes. It signs and
+cumulative cap is read back from that ledger, so it holds across processes on one machine, under a file lock. It signs and
 sends nothing. The agent calls it before its own createTaskEscrow transaction.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import math
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from sdk.aevum_agent import AevumAgentCommerce, PayeeConfirmation, match_expected_endpoint
 
@@ -27,7 +29,13 @@ GENESIS = "0" * 64
 class Policy:
     per_task_cap: float = 1000.0
     total_cap: float = 1000.0
-    allowed_payees: frozenset[str] = field(default_factory=frozenset)  # lower case, empty means any
+    allowed_payees: frozenset[str] = field(default_factory=frozenset)  # empty means any
+
+    def __post_init__(self) -> None:
+        for cap in (self.per_task_cap, self.total_cap):
+            if not math.isfinite(cap) or cap <= 0:
+                raise ValueError("caps must be finite and above zero")
+        object.__setattr__(self, "allowed_payees", frozenset(p.lower() for p in self.allowed_payees))
 
 
 class Ledger:
@@ -40,10 +48,24 @@ class Ledger:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
 
+    @contextmanager
+    def lock(self) -> Iterator[None]:
+        """Exclusive lock for read, decide and append, so parallel processes cannot overspend."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(str(self.path) + ".lock", "w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
     def _rows(self) -> list[dict[str, Any]]:
         if not self.path.is_file():
             return []
-        return [json.loads(x) for x in self.path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        rows = [json.loads(x) for x in self.path.read_text(encoding="utf-8").splitlines() if x.strip()]
+        if not all(isinstance(r, dict) for r in rows):
+            raise ValueError("ledger row is not an object")
+        return rows
 
     @staticmethod
     def _digest(row: dict[str, Any]) -> str:
@@ -63,7 +85,7 @@ class Ledger:
             prev = row["hash"]
         return True, 0
 
-    def append(self, **fields: Any) -> dict[str, Any]:
+    def _append(self, **fields: Any) -> dict[str, Any]:
         rows = self._rows()
         row = {"seq": len(rows) + 1, "ts": int(time.time()), "prev": rows[-1]["hash"] if rows else GENESIS, **fields}
         row["hash"] = self._digest(row)
@@ -79,7 +101,8 @@ class Ledger:
         return any(r.get("kind") == "revoke" for r in self._rows())
 
     def revoke(self) -> None:
-        self.append(kind="revoke")
+        with self.lock():
+            self._append(kind="revoke")
 
 
 def precheck(
@@ -88,6 +111,17 @@ def precheck(
     policy: Policy,
     ledger: Ledger,
     expected_endpoint: str = "",
+) -> dict[str, Any]:
+    with ledger.lock():
+        return _decide(conf, amount, policy, ledger, expected_endpoint)
+
+
+def _decide(
+    conf: PayeeConfirmation,
+    amount: float,
+    policy: Policy,
+    ledger: Ledger,
+    expected_endpoint: str,
 ) -> dict[str, Any]:
     reasons: list[str] = []
     ok, _ = ledger.verify()
@@ -112,8 +146,15 @@ def precheck(
     out = {"allow": not reasons, "reasons": reasons, "payee": conf.payee, "amount": amount}
     # NaN is not valid JSON, so the ledger stores the amount as a string when it is not finite.
     logged = amount if isinstance(amount, (int, float)) and math.isfinite(amount) else str(amount)
-    ledger.append(kind="decision", payee=conf.payee, amount=logged, allow=out["allow"], reasons=reasons)
+    ledger._append(kind="decision", payee=conf.payee, amount=logged, allow=out["allow"], reasons=reasons)
     return out
+
+
+def _cap(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError("must be finite and above zero")
+    return value
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -121,8 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("payee")
     ap.add_argument("--amount", type=float, default=0.0)
     ap.add_argument("--expected-endpoint", default="")
-    ap.add_argument("--per-task-cap", type=float, default=1000.0)
-    ap.add_argument("--total-cap", type=float, default=1000.0)
+    ap.add_argument("--per-task-cap", type=_cap, default=1000.0)
+    ap.add_argument("--total-cap", type=_cap, default=1000.0)
     ap.add_argument("--allow-payee", action="append", default=[])
     ap.add_argument("--ledger", default="precheck_ledger.jsonl")
     ap.add_argument("--offline", action="store_true", help="use the sample directory, no RPC")
@@ -145,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.escrow:
         sdk = AevumAgentCommerce(a.escrow, sdk.rpc_url, sdk.chain_id)
     conf = sdk.confirm_payee_local(a.payee, SAMPLE_DIRECTORY) if a.offline else sdk.confirm_payee_rpc(a.payee)
-    policy = Policy(a.per_task_cap, a.total_cap, frozenset(p.lower() for p in a.allow_payee))
+    policy = Policy(a.per_task_cap, a.total_cap, frozenset(a.allow_payee))
     out = precheck(conf, a.amount, policy, ledger, a.expected_endpoint)
     print(json.dumps(out, indent=2))
     return 0 if out["allow"] else 1
