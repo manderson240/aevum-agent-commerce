@@ -198,6 +198,12 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 | `ERC8004_REGISTRY_ADDRESS` | `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` | Deployed `ERC8004AgentRegistry` address |
 | `TUSD8_ADDRESS` | `0x456569838f1d43009A91ebA4263147Afd7233483` | `tUSD8` stablecoin (`6` decimals) |
 | `MAX_TASK_TUSD8` | `1000.0` | Per-task escrow preparation budget cap in the console UI |
+| `AEVUM_CHAIN_ID` | `44005` | Chain id the console signs for |
+| `PRIVATE_KEY` | unset | Fallback signer for `forge script` and `run_live_aevum_settlement.py` when no `--keystore` is given |
+| `VERIFIER_ORACLE` | the deployer address | Oracle allowed to post quality proofs, read by the deploy scripts |
+| `REQUIRE_VERIFIED_PAYEE` | `true` | Deploy time switch for the ERC-8004 payee gate |
+| `DEMO_ORACLE_PRIVATE_KEY` | a fixed throwaway key (`0x11...11`) | Signs quality proofs in the console demo only |
+| `HOST` / `PORT` | `127.0.0.1` / `8784` | Console bind address |
 | `--keystore <name>` | `~/.foundry/keystores/aevum-deployer` | Encrypted Foundry keystore for `forge script` and `run_live_aevum_settlement.py` |
 
 ---
