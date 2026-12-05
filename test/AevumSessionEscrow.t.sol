@@ -280,4 +280,11 @@ contract AevumSessionEscrowTest is Test {
         vm.expectRevert("Worker not allowed for session");
         escrow.createTaskEscrowFor(client2, "A", worker, 1, block.timestamp + 1 hours, 8000);
     }
+
+    function test_RevokeClearsTheWorkerListView() public {
+        assertTrue(escrow.isSessionWorker(client, key, worker));
+        vm.prank(client);
+        escrow.revokeSession(key);
+        assertFalse(escrow.isSessionWorker(client, key, worker));
+    }
 }
