@@ -16,9 +16,9 @@ Demo video (212 s, 2560x1440): https://raw.githubusercontent.com/manderson240/ae
 | Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
 | README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
 | Innovation | Payee check and oracle signed quality gate in one escrow. Delivery hash commitment blocks a unilateral cancel. Proofs are bound to chain id and contract |
-| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, not deployed. Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 33 Foundry, 28 pytest, 2 fork tests. RPC calls have timeouts and retries |
+| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, not deployed. Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 33 Foundry, 32 pytest, 2 fork tests. RPC calls have timeouts and retries |
 | Real-world utility and monetization path | [Pre-payment check](#pre-payment-check): a go or no-go command an agent runs before it funds an escrow, exit code 0 or 1, usable in front of invoice payouts. [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
-| Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited or removed lines are detected). `revokeSession` and `cancelTask` revoke. Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
+| Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited lines, and removed lines that have a later line after them, are detected). `revokeSession` and `cancelTask` revoke. Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
 
 Source verification on the explorer is not done. It is a step I have not run, prepared in [`docs/verify/`](docs/verify/README.md), and I expect a partial match. The session key contract is not deployed, so it has no explorer link.
 
@@ -65,7 +65,7 @@ python3 scripts/check_shanghai.py
 # Live QDay Aevum fork tests against real tUSD8 (Chain 44005, no faucet funds needed)
 forge test --match-path 'test/fork/*' --fork-url aevum -vv
 
-# Python SDK, Confirmation of Payee UI and guardrail and precheck tests (28/28)
+# Python SDK, Confirmation of Payee UI and guardrail and precheck tests (32/32)
 uv sync --all-extras
 uv run pytest -q
 
@@ -89,7 +89,7 @@ $ forge test --match-path 'test/fork/*' --fork-url aevum
 [PASS] test_RealTusd8MetadataAndDomain() (gas: 43795)
 Suite result: ok. 2 passed; 0 failed; 0 skipped
 $ uv run pytest -q
-28 passed in 1.9s
+32 passed in 1.9s
 ```
 
 ![Confirmation of Payee Web Console Screenshot](docs/payee_ui_screenshot.png)
@@ -213,7 +213,7 @@ Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starte
 
 ## Pre-payment check
 
-`sdk/precheck.py` is the go or no-go an agent runs before it funds an escrow. It needs no key and sends nothing. It runs the Confirmation of Payee lookup, compares the endpoint you expected with the one in the registry, and applies a policy: a per task cap, a cumulative cap, an optional payee allowlist and a revoke switch. Exit code `0` means allow and `1` means deny, so a payout script can gate on it. Every decision, allowed or denied, is appended to a JSONL ledger where each row holds the hash of the row before. The cumulative cap is read back from that ledger, and it is read under an exclusive file lock (`fcntl.flock` on a sidecar `.lock` file), so parallel processes on one machine cannot overspend it. The lock does not work across machines or on a network file system. A ledger that fails its own check denies everything.
+`sdk/precheck.py` is the go or no-go an agent runs before it funds an escrow. It needs no key and sends nothing. It runs the Confirmation of Payee lookup, compares the endpoint you expected with the one in the registry, and applies a policy: a per task cap, a cumulative cap, an optional payee allowlist and a revoke switch. Exit code `0` means allow and `1` means deny, so a payout script can gate on it. Every decision, allowed or denied, is appended to a JSONL ledger where each row holds the hash of the row before. The cumulative cap is read back from that ledger, and it is read under an exclusive file lock (`fcntl.flock` on a sidecar `.lock` file), so parallel processes on one machine cannot overspend it. The lock follows symlinks, but every caller must use the same real file: hardlinks and bind mounts of the ledger take a different lock, and deleting the `.lock` file mid-run defeats it. It does not work across machines or on a network file system. A ledger that fails its own check denies everything.
 
 ```bash
 uv run python -m sdk.precheck 0x0000000000000000000000000000000000000200 --offline \
@@ -257,7 +257,7 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 
 ```bash
 forge test --no-match-path 'test/fork/*'   # 33 passed (8 escrow, 25 session key)
-uv run pytest -q                           # 28 passed
+uv run pytest -q                           # 32 passed
 ```
 
 ## Limits

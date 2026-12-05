@@ -76,7 +76,7 @@ Explorer source verification of the escrow is prepared in `docs/verify/` and not
 - `forge build --force && python3 scripts/check_shanghai.py`: all `8` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
 - `forge test --no-match-path 'test/fork/*' -vv`: 33 of 33 Foundry tests pass (8 escrow, 25 session key, including 256 fuzz runs).
 - `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 2 of 2 live QDay Aevum fork tests pass against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`).
-- `uv run pytest -q`: 28 of 28 tests pass (precheck caps, revoke and ledger tamper detection, digest parity, ECDSA recovery, `<=1,000`-block chunking, XSS guard, budget cap, UI HTTP routes and expected endpoint matching).
+- `uv run pytest -q`: 32 of 32 tests pass (precheck caps, revoke and ledger tamper detection, digest parity, ECDSA recovery, `<=1,000`-block chunking, XSS guard, budget cap, UI HTTP routes and expected endpoint matching).
 - `uv run python scripts/e2e_anvil_demo.py`: Compiles and deploys contracts to a live local Shanghai Anvil EVM, runs `confirm_payee_rpc`, and settles `250.00 tUSD8` on-chain.
 - `docker build -t aevum-agent-commerce . && docker run -p 8784:8784 aevum-agent-commerce`: Verified `/health`, live Chain `44005` `confirmPayee` (`reputation_ema_bps: 9200`, `total_evaluations: 1`), unverified address rejection (`0x...dEaD`), and `/api/activity` event decoding.
 - Companion ERC-8004 Registry ([`manderson240/erc8004-agent-reputation`](https://github.com/manderson240/erc8004-agent-reputation)): Shanghai-safe bytecode verified (`2` blobs), and 9 of 9 Foundry tests pass there. Its own pytest suite also passes (4 passed).
