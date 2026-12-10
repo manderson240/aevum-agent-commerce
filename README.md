@@ -59,15 +59,15 @@ cast call $E "createTaskEscrow(bytes32,address,uint256,uint256,uint256)" $(cast 
   --from $P --rpc-url $R                                                                  # reverts "Payee not verified in ERC-8004 registry"
 ```
 
-**Worst case across the live runs.** 18 state changing transactions (registry and escrow setup plus 3 flows: settle, cancel, session key), not counting the 3 contract creations. 18 of 18 have status 1. The costliest call was the session key `createTaskEscrowFor` at 278,383 gas. The slowest flow was the session key run at 15 blocks from `approve` to refund. The settle flow took 12 blocks from `createTaskEscrow` to payout and the cancel flow took 2. No run lost or stranded funds: the settled escrow paid the worker, and both cancelled escrows refunded the client.
+**Worst case across the live runs.** The README lists 21 transactions: 3 contract creations and 18 state changing calls (registration, approvals, registry links and the 3 flows). 21 of 21 have status 1. The costliest call was the session key `createTaskEscrowFor` at 278,383 gas, not counting the creations. Counted from the first transaction of a flow to its last, the slowest flow was settle at 16 blocks (`approve` 4118222 to payout 4118238), then the session key run at 15 and cancel at 4. Both escrows hold 0 tUSD8 today, so no run stranded funds. Settle paid 1.0 tUSD8 out and the two cancels refunded 0.5 and 1.0. In these runs the client, worker and oracle are one address I control, `0x030e513B96A0B419942f4D6ECB250f172344585e`, so the receipts show where the escrow sent money, not that two parties traded.
 
 **What breaks when a guard is removed.** Each row was run live against chain `44005` with `sdk/precheck.py` or `cast`, on a fresh ledger:
 
 | Guard removed | Request | With the guard | Without it |
 |---|---|---|---|
-| Total cap (`--total-cap 1`) | 0.5 then 0.75 tUSD8 to the registered payee | second request denied, "over total cap" | both allowed, 1.25 tUSD8 committed against a 1.0 budget |
+| Total cap (`--total-cap 1`) | 0.5 then 0.75 tUSD8 to the registered payee | second request denied, "over total cap" | flag left out, so the default cap of 1000 applies: both allowed, 1.25 tUSD8 committed against a 1.0 budget |
 | Endpoint check (`--expected-endpoint`) | 0.25 tUSD8, caller expects `https://other.example/v1` | denied, "endpoint mismatch" | allowed, the payee's real endpoint is never compared |
-| Payee check (ERC-8004 lookup) | 1.0 tUSD8 to the one character typo address | escrow reverts, precheck denies "payee not verified" | plain `transfer` returns true, the funds go to an unregistered address |
+| Payee check (ERC-8004 lookup) | 1.0 tUSD8 to the one character typo address | escrow reverts, precheck denies "payee not verified" | a plain `transfer` (no escrow) returns true, the funds go to an unregistered address |
 
 **Integrity checklist.**
 
