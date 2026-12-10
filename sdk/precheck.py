@@ -212,7 +212,8 @@ def main(argv: list[str] | None = None) -> int:
     sdk, live = build_client()
     if a.escrow:
         sdk = AevumAgentCommerce(a.escrow, sdk.rpc_url, sdk.chain_id)
-    elif not a.offline and not live:  # without --offline, read the deployed escrow, not the console placeholder
+    elif not a.offline and not live and not os.getenv("ESCROW_ADDRESS", "").strip():
+        # without --offline, read the deployed escrow, not the console placeholder
         sdk = AevumAgentCommerce(AEVUM_DEFAULT_ESCROW_ADDRESS, sdk.rpc_url, sdk.chain_id)
     conf = sdk.confirm_payee_local(a.payee, SAMPLE_DIRECTORY) if a.offline else sdk.confirm_payee_rpc(a.payee)
     policy = Policy(a.per_task_cap, a.total_cap, frozenset(a.allow_payee))

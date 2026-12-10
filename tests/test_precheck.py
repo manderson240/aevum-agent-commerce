@@ -226,3 +226,21 @@ def test_live_mode_without_env_reads_the_deployed_escrow(tmp_path: Path, monkeyp
     payee = "0x030e513B96A0B419942f4D6ECB250f172344585e"
     assert main([payee, "--amount", "1", "--ledger", str(tmp_path / "l.jsonl")]) == 0
     assert seen == [AEVUM_DEFAULT_ESCROW_ADDRESS]
+
+
+def test_escrow_address_env_is_kept_even_in_offline_ui_mode(tmp_path: Path, monkeypatch) -> None:
+    from sdk.aevum_agent import AevumAgentCommerce
+
+    mine = "0x00000000000000000000000000000000000000Aa"
+    monkeypatch.setenv("ESCROW_ADDRESS", mine)
+    monkeypatch.setenv("AEVUM_UI_MODE", "offline")
+    seen: list[str] = []
+
+    def fake_rpc(self: AevumAgentCommerce, payee: str) -> PayeeConfirmation:
+        seen.append(self.escrow_address)
+        return PayeeConfirmation(payee=payee, verified=True, agent_id="0x01", endpoint="https://a/v1", reputation_ema_bps=9200)
+
+    monkeypatch.setattr(AevumAgentCommerce, "confirm_payee_rpc", fake_rpc)
+    payee = "0x030e513B96A0B419942f4D6ECB250f172344585e"
+    assert main([payee, "--amount", "1", "--ledger", str(tmp_path / "l.jsonl")]) == 0
+    assert [a.lower() for a in seen] == [mine.lower()]
