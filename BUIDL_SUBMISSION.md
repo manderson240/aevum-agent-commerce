@@ -66,6 +66,8 @@ An agent runs `sdk/precheck.py` before it funds an escrow and gets a go or no-go
 ### Measured on chain `44005`
 - Worst case across the live runs: 21 of 21 transactions succeeded (3 contract creations and 18 calls). The costliest call used 278,383 gas. The slowest flow, settle, took 16 blocks from `approve` to payout. Both escrows hold 0 tUSD8 today, so no run stranded funds. Client, worker and oracle are one address I control in these runs.
 - Guards removed, run live: without the total cap, 1.25 tUSD8 is committed against a 1.0 budget. Without the endpoint check, a wrong host is allowed. Without the payee check, a plain `transfer` to the typo address returns true.
+- Every escrow guard removed one at a time (`bash scripts/ablate_guards.sh`, local Foundry, nothing sent to the chain): each of the 7 guards stops a 1.0 tUSD8 bad payment, and deleting any one lets that payment through.
+- Trade-off: my settle flow used 471,512 gas in 4 transactions against 62,874 for one plain transfer, about 7.5 times, and the payee waits for the oracle (16 blocks in my run).
 - Integrity checklist (chain id, addresses, deployed commit `b9bb2f8`, 21 of 21 tx hashes, test counts) with a command per row: README [Measured on chain 44005](https://github.com/manderson240/aevum-agent-commerce#measured-on-chain-44005-2026-12-10).
 
 ### Visual architecture and live console screenshot
@@ -87,7 +89,7 @@ Both escrows have their source verified on the QDay explorer: [`AevumSessionEscr
 
 ### Verification
 - `forge build --force && python3 scripts/check_shanghai.py`: all `10` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
-- `forge test --no-match-path 'test/fork/*' -vv`: 45 of 45 Foundry tests pass (8 escrow, 25 session key, 12 QDay adapter, including 256 fuzz runs).
+- `forge test --no-match-path 'test/fork/*' -vv`: 52 of 52 Foundry tests pass (8 escrow, 25 session key, 12 QDay adapter, 7 guard ablation, including 256 fuzz runs).
 - `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 6 of 6 live QDay Aevum fork tests pass, 2 against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`) and 4 against the real `AgentIdentity`.
 - `uv run pytest -q`: 34 of 34 tests pass (precheck caps, revoke and ledger tamper detection, digest parity, ECDSA recovery, `<=1,000`-block chunking, XSS guard, budget cap, UI HTTP routes and expected endpoint matching).
 - `uv run python scripts/e2e_anvil_demo.py`: Compiles and deploys contracts to a live local Shanghai Anvil EVM, runs `confirm_payee_rpc`, and settles `250.00 tUSD8` on-chain.

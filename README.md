@@ -18,7 +18,7 @@ Live proof page, no wallet: https://manderson240.github.io/aevum-agent-commerce/
 | Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
 | README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
 | Innovation | Payee check and oracle signed quality gate in one escrow ([payee check](src/AevumAgentEscrow.sol#L168-L171), [signed gate](src/AevumAgentEscrow.sol#L209-L237), settled on chain in [`0xb4f5369b...`](https://explorer-test.qday.info/tx/0xb4f5369b09372b263a2ef73475621ceb0b2479f6ef4c2771be6c113c9194e108)). Delivery hash commitment blocks a unilateral cancel ([`cancelTask`](src/AevumAgentEscrow.sol#L271-L274), pinned by `test_SubmitDeliveryBlocksCancelAndSettles`). Proofs are bound to chain id and contract ([digest](src/AevumAgentEscrow.sol#L229-L231), pinned by `test_RevertOnInvalidSignatureAndWrongChainId`) |
-| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, deployed at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` on 2026-12-08, and used on chain on 2026-12-09: a session key opened an escrow inside its cap, then the client revoked it ([receipts](#session-key-run-on-aevumsessionescrow-0x88b593323c8e0e4adad9bbb5d59c96229c151b15)). Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 45 Foundry, 34 pytest, 6 fork tests. RPC calls have timeouts and retries |
+| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, deployed at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` on 2026-12-08, and used on chain on 2026-12-09: a session key opened an escrow inside its cap, then the client revoked it ([receipts](#session-key-run-on-aevumsessionescrow-0x88b593323c8e0e4adad9bbb5d59c96229c151b15)). Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 52 Foundry, 34 pytest, 6 fork tests. RPC calls have timeouts and retries |
 | Real-world utility and monetization path | [Pre-payment check](#pre-payment-check): a go or no-go command an agent runs before it funds an escrow, exit code 0 or 1, usable in front of invoice payouts. [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
 | Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited lines, and removed lines that have a later line after them, are detected). `revokeSession` and `cancelTask` revoke. Both were used on chain ([`revokeSession`](https://explorer-test.qday.info/tx/0x50f66ad326684bb417ca688a647a058685637af9927eb7c3226572ee64d2c194), [`cancelTask`](https://explorer-test.qday.info/tx/0x3038cc3b31e9a238673b62ca60a8198d674086a4d542a04efe587ccbb4e7c447)), and the revoked key reads back as an empty session (command below). Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
 
@@ -69,6 +69,22 @@ cast call $E "createTaskEscrow(bytes32,address,uint256,uint256,uint256)" $(cast 
 | Endpoint check (`--expected-endpoint`) | 0.25 tUSD8, caller expects `https://other.example/v1` | denied, "endpoint mismatch" | allowed, the payee's real endpoint is never compared |
 | Payee check (ERC-8004 lookup) | 1.0 tUSD8 to the one character typo address | escrow reverts, precheck denies "payee not verified" | a plain `transfer` (no escrow) returns true, the funds go to an unregistered address |
 
+**Every escrow guard, removed one at a time.** `bash scripts/ablate_guards.sh` copies the repo to a temporary folder, deletes one `require` from `src/AevumAgentEscrow.sol`, and reruns the matching attack in [`test/GuardAblation.t.sol`](test/GuardAblation.t.sol) on a local Foundry chain. Nothing is sent to chain `44005`. Each attack is a 1.0 tUSD8 payment that should not happen:
+
+| Guard removed (its revert message) | Bad payment the test tries | tUSD8 moved with the guard | Without it |
+|---|---|---|---|
+| "Payee not verified in ERC-8004 registry" | client funds an escrow for an address that is not in the registry | 0 | 1.0 |
+| "Quality score below requirement" | oracle signs 7400 for a task that asked for 8500, the worker is paid | 0 | 1.0 |
+| "Invalid verifier signature" | a proof signed by a key that is not the oracle pays the worker | 0 | 1.0 |
+| "Deliverable hash mismatch" | the worker committed output A, a proof for output B pays | 0 | 1.0 |
+| "Task cannot be cancelled after delivery or settlement" | the client cancels after the worker delivered and takes the money back | 0 | 1.0 |
+| "Deadline not yet reached" | the client refunds an hour before the deadline | 0 | 1.0 |
+| "Deadline must be in future" | the client opens a task with a past deadline and refunds it in the same block | 0 | 1.0 |
+
+The script printed `0` with the guard and `1000000` (1.0 tUSD8, `6` decimals) without it for all 7 rows on 2026-12-10. Not ablated: the chain id and contract address inside the signed digest. Removing them also changes what the oracle signs, so this kind of test cannot isolate them. `test_RevertOnInvalidSignatureAndWrongChainId` covers them instead.
+
+**Trade-off.** The checks cost gas and a wait. My settle flow used 471,512 gas in 4 transactions (`approve` 55,580, `createTaskEscrow` 239,244, `submitDelivery` 60,993, `completeTaskWithProof` 115,695, read with `cast receipt <hash> gasUsed`). One plain `tUSD8` `transfer` of 1.0 to a new address is 62,874 gas (`cast estimate $T "transfer(address,uint256)" $TYPO 1000000 --from $P --rpc-url $R`). That is about 7.5 times the gas, and the payee is paid only after the oracle signs, 16 blocks later in my run, instead of at once.
+
 **Integrity checklist.**
 
 | Check | Value | How to confirm |
@@ -79,7 +95,7 @@ cast call $E "createTaskEscrow(bytes32,address,uint256,uint256,uint256)" $(cast 
 | Registry | `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` | `cast call $E "payeeRegistry()(address)" --rpc-url $R` |
 | Deployed escrow source | commit `b9bb2f8`, same `src/AevumAgentEscrow.sol` as `main` | `git diff b9bb2f8 HEAD -- src/AevumAgentEscrow.sol` is empty |
 | Transactions | 21 of 21 hashes in this README have status 1 | `cast receipt <hash> status --rpc-url $R` |
-| Tests | 45 Foundry, 6 fork, 34 pytest, 10 Shanghai safe bytecode blobs | commands under [Tests](#tests) and Quickstart |
+| Tests | 52 Foundry, 6 fork, 34 pytest, 10 Shanghai safe bytecode blobs | commands under [Tests](#tests) and Quickstart |
 
 ---
 
@@ -99,7 +115,7 @@ docker run --rm -p 8784:8784 aevum-agent-commerce
 ### Option B: Local Foundry and Python verification
 
 ```bash
-# Solidity unit tests (45/45 including 256 run fuzz tests)
+# Solidity unit tests (52/52 including 256 run fuzz tests)
 # Needs forge-std: forge install foundry-rs/forge-std --no-git
 forge test --no-match-path 'test/fork/*' -vv
 
@@ -126,6 +142,7 @@ Output from a run of the test commands above:
 $ forge test --no-match-path 'test/fork/*'
 Suite result: ok. 12 passed; 0 failed; 0 skipped
 Suite result: ok. 25 passed; 0 failed; 0 skipped
+Suite result: ok. 7 passed; 0 failed; 0 skipped
 Suite result: ok. 8 passed; 0 failed; 0 skipped
 $ python3 scripts/check_shanghai.py
 OK: 10 bytecode blobs verified Shanghai-safe.
@@ -351,7 +368,7 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 ## Tests
 
 ```bash
-forge test --no-match-path 'test/fork/*'   # 45 passed (8 escrow, 25 session key, 12 QDay adapter)
+forge test --no-match-path 'test/fork/*'   # 52 passed (8 escrow, 25 session key, 12 QDay adapter, 7 guard ablation)
 uv run pytest -q                           # 34 passed
 ```
 
