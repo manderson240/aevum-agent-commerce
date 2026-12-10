@@ -18,7 +18,7 @@ Live proof page, no wallet: https://manderson240.github.io/aevum-agent-commerce/
 | Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
 | README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
 | Innovation | Payee check and oracle signed quality gate in one escrow. Delivery hash commitment blocks a unilateral cancel. Proofs are bound to chain id and contract |
-| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, deployed at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` on 2026-12-08, and used on chain on 2026-12-09: a session key opened an escrow inside its cap, then the client revoked it ([receipts](#session-key-run-on-aevumsessionescrow-0x88b593323c8e0e4adad9bbb5d59c96229c151b15)). Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 33 Foundry, 32 pytest, 2 fork tests. RPC calls have timeouts and retries |
+| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, deployed at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` on 2026-12-08, and used on chain on 2026-12-09: a session key opened an escrow inside its cap, then the client revoked it ([receipts](#session-key-run-on-aevumsessionescrow-0x88b593323c8e0e4adad9bbb5d59c96229c151b15)). Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 45 Foundry, 32 pytest, 6 fork tests. RPC calls have timeouts and retries |
 | Real-world utility and monetization path | [Pre-payment check](#pre-payment-check): a go or no-go command an agent runs before it funds an escrow, exit code 0 or 1, usable in front of invoice payouts. [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
 | Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited lines, and removed lines that have a later line after them, are detected). `revokeSession` and `cancelTask` revoke. Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
 
@@ -57,7 +57,7 @@ docker run --rm -p 8784:8784 aevum-agent-commerce
 ### Option B: Local Foundry and Python verification
 
 ```bash
-# Solidity unit tests (33/33 including 256 run fuzz tests)
+# Solidity unit tests (45/45 including 256 run fuzz tests)
 # Needs forge-std: forge install foundry-rs/forge-std --no-git
 forge test --no-match-path 'test/fork/*' -vv
 
@@ -82,14 +82,17 @@ Output from a run of the test commands above:
 
 ```text
 $ forge test --no-match-path 'test/fork/*'
+Suite result: ok. 12 passed; 0 failed; 0 skipped
 Suite result: ok. 25 passed; 0 failed; 0 skipped
 Suite result: ok. 8 passed; 0 failed; 0 skipped
 $ python3 scripts/check_shanghai.py
-OK: 8 bytecode blobs verified Shanghai-safe.
+OK: 10 bytecode blobs verified Shanghai-safe.
 $ forge test --match-path 'test/fork/*' --fork-url aevum
 [PASS] test_ForkConfirmPayeeAndRealTusd8Settlement() (gas: 3487710)
 [PASS] test_RealTusd8MetadataAndDomain() (gas: 43795)
 Suite result: ok. 2 passed; 0 failed; 0 skipped
+$ forge test --match-path test/fork/QDayAdapterFork.t.sol --fork-url aevum
+Suite result: ok. 4 passed; 0 failed; 0 skipped
 $ uv run pytest -q
 32 passed in 1.9s
 ```
@@ -105,6 +108,17 @@ $ uv run pytest -q
 - [`src/AevumAgentEscrow.sol`](src/AevumAgentEscrow.sol) (deployed commit: [`b9bb2f8b`](https://github.com/manderson240/aevum-agent-commerce/blob/b9bb2f8b45aef229fb688278f5bbe0a53f8faf6e/src/AevumAgentEscrow.sol))
   - Commit `b9bb2f8` is on no branch. It is the commit I deployed from. `main` holds the same `src/AevumAgentEscrow.sol`, and `git diff b9bb2f8 HEAD -- src/AevumAgentEscrow.sol` is empty. The only change under `src/` since then is the added `src/AevumSessionEscrow.sol`, which I deployed separately on 2026-12-08 (see Deployed contracts).
 - [`src/MockERC8004Registry.sol`](src/MockERC8004Registry.sol) / companion [`ERC8004AgentRegistry.sol`](https://github.com/manderson240/erc8004-agent-reputation/blob/b6cf1a28173d55d6282b1cb227b3c40f934e6650/src/ERC8004AgentRegistry.sol)
+
+### QDay `AgentIdentity` adapter (written and tested, not deployed)
+
+[`src/QDayAgentIdentityAdapter.sol`](src/QDayAgentIdentityAdapter.sol) lets an escrow confirm payees through QDay's own `AgentIdentity` contract instead of my registry. It implements the same `verifyPayee` interface. A payee calls `claim(agentId)` once from its own address. The adapter accepts the claim only if QDay says that address is the agent wallet, or the token owner when no wallet is set. It has no admin and no owner. Every `verifyPayee` call asks QDay again, so a transferred token, a changed wallet or a burned token makes the payee unverified. An unclaimed address returns false, and agent id 0 is not confused with unclaimed. The endpoint and metadata fields are the agent's `tokenURI`. If I pass my registry as the reputation source, only the score and evaluation count come from it.
+
+I read the `AgentIdentity` interface from the selectors in its implementation contract, which is not source verified, so the adapter assumes the ERC-8004 reference shape. [`script/DeployQDayAdapter.s.sol`](script/DeployQDayAdapter.s.sol) deploys it and lists the `cast` commands to switch an escrow. I have not run either. Tests:
+
+```bash
+forge test --match-path test/QDayAgentIdentityAdapter.t.sol                              # 12 passed
+forge test --match-path test/fork/QDayAdapterFork.t.sol --fork-url aevum -vv             # 4 passed, real AgentIdentity
+```
 
 Task states follow `NONE -> ACTIVE -> DELIVERED -> COMPLETED` (or `REFUNDED`):
 
@@ -270,7 +284,7 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 ## Tests
 
 ```bash
-forge test --no-match-path 'test/fork/*'   # 33 passed (8 escrow, 25 session key)
+forge test --no-match-path 'test/fork/*'   # 45 passed (8 escrow, 25 session key, 12 QDay adapter)
 uv run pytest -q                           # 32 passed
 ```
 
@@ -281,7 +295,7 @@ uv run pytest -q                           # 32 passed
 - **A colluding worker needs the client's help**: the key can only pay workers on the client's allowlist, so it cannot invent a second address. If the client lists a worker the key controls, the loss is bounded by the cap, the funds stay locked for at most `maxLockup`, and payout needs an oracle signed score at or above the quality floor. The allowlist is empty until the client fills it, so a session that has no worker listed pays nobody.
 - **The precheck is advice, not enforcement**: `sdk/precheck.py` signs and sends nothing, so an agent that skips it is not stopped. Only the session contract enforces on chain. The cumulative cap counts approved checks, not transfers, and a denied check uses no budget. The ledger detects an edited line and a removed line that has a later line after it. It cannot detect a rewrite that recomputes every hash, or a cut at the tail. Cutting a revoke row from the tail, or deleting the ledger file, re-enables payment. Reputation in the registry is set by the payee that registers, so the precheck does not use it as a floor.
 - **Endpoint match is a host comparison**: `POST /api/confirm-payee` accepts an optional `expected_endpoint` and returns `endpoint_match` as `match`, `mismatch` or `unverified` by comparing host names with the registry record. It does not prove who runs that host. `tests/test_sdk.py` pins all three outcomes.
-- **Self-deployed ERC-8004 Registry**: The Aevum Starter Kit listed QDay's ERC-8004 registry as in internal testing when I started. A contract named `AgentIdentity` now sits on chain at `0xF45E7f39Caba1d2055f613970575a7e7069636Be`, but it is not in QDay's docs and I have not built an adapter for its interface. This project runs against my live Chain `44005` `ERC8004AgentRegistry` and can swap registries in one call via `setPayeeRegistry(address, bool)`.
+- **Self-deployed ERC-8004 Registry**: The Aevum Starter Kit listed QDay's ERC-8004 registry as in internal testing when I started. A contract named `AgentIdentity` now sits on chain at `0xF45E7f39Caba1d2055f613970575a7e7069636Be`, but it is not in QDay's docs. I wrote and tested an adapter for it, [`src/QDayAgentIdentityAdapter.sol`](src/QDayAgentIdentityAdapter.sol), with unit tests and fork tests against the live `AgentIdentity`. The adapter is NOT deployed. The live escrows still use my own `ERC8004AgentRegistry` on Chain `44005`, and `setPayeeRegistry(address, bool)` can swap registries in one call once the adapter is deployed.
 - **Single Verifier Oracle**: `completeTaskWithProof` checks one `verifierOracle` address. A production setup can point `setVerifierOracle` to a multi-sig or quorum verifier contract without changing escrow storage.
 
 ---
@@ -302,7 +316,7 @@ I sent both verification requests on 2026-12-10 with the scripts in [`docs/verif
 
 ## Future roadmap
 
-- Add EIP-3009 `receiveWithAuthorization` funding (`name: "tUSD8"`, `version: "2"`) for gasless escrow deposits, add an adapter for QDay's `AgentIdentity` registry once its interface is documented, and prepare Q1 2027 mainnet adapters.
+- Add EIP-3009 `receiveWithAuthorization` funding (`name: "tUSD8"`, `version: "2"`) for gasless escrow deposits, deploy the written and tested `AgentIdentity` adapter and point an escrow at it if I choose to, and prepare Q1 2027 mainnet adapters.
 
 ---
 

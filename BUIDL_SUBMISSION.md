@@ -76,9 +76,9 @@ Both escrows have their source verified on the QDay explorer: [`AevumSessionEscr
 - **Live session key run on `AevumSessionEscrow`** (`1.0 tUSD8`, session key `0x3B3782E2E81E5EE80354B489c0a54f4E3e0a5c67`): [approve (`0xe918db3b...`)](https://explorer-test.qday.info/tx/0xe918db3b485ee8018f5dbb447249fcd8f055e29c16a9f89c4254c4167688c5d2), [authorizeSession (`0x48306d1b...`)](https://explorer-test.qday.info/tx/0x48306d1b3ebfb7e12010810734911d8f5a9761bbf2abe3b0bbdcf3fc403af887), [allowSessionWorker (`0x0f5ca766...`)](https://explorer-test.qday.info/tx/0x0f5ca766dea01dc1aac03f09c246db03779fb49c3ead3c25397ae02d8fb5fdd4), [transfer gas float to session key (`0xc58608f8...`)](https://explorer-test.qday.info/tx/0xc58608f8083cfebc9e1e565129d9b25844bd1f9beecde5357f35db24c9237c88), [createTaskEscrowFor (`0x33140638...`)](https://explorer-test.qday.info/tx/0x331406386f839da3edf0feb009f754d67b46d9869656d700b3b395b334306b18), [revokeSession (`0x50f66ad3...`)](https://explorer-test.qday.info/tx/0x50f66ad326684bb417ca688a647a058685637af9927eb7c3226572ee64d2c194), [cancelTask (`0x4d0d1707...`)](https://explorer-test.qday.info/tx/0x4d0d170713bef4cbd8e55353a15ffcb5b61ce4c57c542b277a9729e22cc15373). All 7 succeeded, and the escrow opened by the key passed Confirmation of Payee. Full hashes in `docs/aevum_session_receipt.json`.
 
 ### Verification
-- `forge build --force && python3 scripts/check_shanghai.py`: all `8` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
-- `forge test --no-match-path 'test/fork/*' -vv`: 33 of 33 Foundry tests pass (8 escrow, 25 session key, including 256 fuzz runs).
-- `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 2 of 2 live QDay Aevum fork tests pass against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`).
+- `forge build --force && python3 scripts/check_shanghai.py`: all `10` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
+- `forge test --no-match-path 'test/fork/*' -vv`: 45 of 45 Foundry tests pass (8 escrow, 25 session key, 12 QDay adapter, including 256 fuzz runs).
+- `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 2 of 2 live QDay Aevum fork tests pass against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`). `forge test --match-path test/fork/QDayAdapterFork.t.sol --fork-url aevum`: 4 of 4 pass against the real `AgentIdentity`.
 - `uv run pytest -q`: 32 of 32 tests pass (precheck caps, revoke and ledger tamper detection, digest parity, ECDSA recovery, `<=1,000`-block chunking, XSS guard, budget cap, UI HTTP routes and expected endpoint matching).
 - `uv run python scripts/e2e_anvil_demo.py`: Compiles and deploys contracts to a live local Shanghai Anvil EVM, runs `confirm_payee_rpc`, and settles `250.00 tUSD8` on-chain.
 - `docker build -t aevum-agent-commerce . && docker run -p 8784:8784 aevum-agent-commerce`: Verified `/health`, live Chain `44005` `confirmPayee` (`reputation_ema_bps: 9200`, `total_evaluations: 1`), unverified address rejection (`0x...dEaD`), and `/api/activity` event decoding.
@@ -87,11 +87,11 @@ Both escrows have their source verified on the QDay explorer: [`AevumSessionEscr
 
 ### Limits
 - Expected endpoint matching compares host names only. It does not prove who operates the host.
-- Uses a self-deployed ERC-8004 registry. QDay's `AgentIdentity` contract at `0xF45E7f39Caba1d2055f613970575a7e7069636Be` is on chain but not in QDay's docs, and I have no adapter for it yet (`setPayeeRegistry` swaps registries in one call).
+- Uses a self-deployed ERC-8004 registry. QDay's `AgentIdentity` contract at `0xF45E7f39Caba1d2055f613970575a7e7069636Be` is on chain but not in QDay's docs. I wrote and tested an adapter for it (`src/QDayAgentIdentityAdapter.sol`, unit and fork tests against the live `AgentIdentity`). It is NOT deployed, and the live escrows still use my own registry (`setPayeeRegistry` swaps registries in one call).
 - Uses a single `verifierOracle` key today, and multi-oracle quorum contracts slot directly into `setVerifierOracle`.
 
 ### Future roadmap
-- EIP-3009 `receiveWithAuthorization` (`tUSD8` v2) gasless escrow funding, official ERC-8004 singleton adapter, and Q1 2027 QDay mainnet rollout.
+- EIP-3009 `receiveWithAuthorization` (`tUSD8` v2) gasless escrow funding, deploying the written and tested `AgentIdentity` adapter, and Q1 2027 QDay mainnet rollout.
 
 ```bash
 git clone https://github.com/manderson240/aevum-agent-commerce.git
