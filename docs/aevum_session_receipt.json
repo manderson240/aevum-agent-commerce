@@ -1,0 +1,56 @@
+{
+ "network": "QDay Aevum Testnet",
+ "chain_id": 44005,
+ "contract": "AevumSessionEscrow",
+ "address": "0x88b593323c8e0E4ADad9bBB5D59C96229c151b15",
+ "script": "script/OpenSession.s.sol",
+ "client": "0x030e513B96A0B419942f4D6ECB250f172344585e",
+ "session_key": "0x3B3782E2E81E5EE80354B489c0a54f4E3e0a5c67",
+ "worker": "0x030e513B96A0B419942f4D6ECB250f172344585e",
+ "task_id": "0x7f3c43a2da0af5a21b1ed91d29ff11cc624c7ef775b37fa3a79dc7fe05c65366",
+ "amount_tusd8": 1.0,
+ "transactions": [
+  {
+   "step": "approve",
+   "hash": "0xe918db3b485ee8018f5dbb447249fcd8f055e29c16a9f89c4254c4167688c5d2",
+   "from": "0x030e513b96a0b419942f4d6ecb250f172344585e",
+   "block": 5333723
+  },
+  {
+   "step": "authorizeSession",
+   "hash": "0x48306d1b3ebfb7e12010810734911d8f5a9761bbf2abe3b0bbdcf3fc403af887",
+   "from": "0x030e513b96a0b419942f4d6ecb250f172344585e",
+   "block": 5333725
+  },
+  {
+   "step": "allowSessionWorker",
+   "hash": "0x0f5ca766dea01dc1aac03f09c246db03779fb49c3ead3c25397ae02d8fb5fdd4",
+   "from": "0x030e513b96a0b419942f4d6ecb250f172344585e",
+   "block": 5333728
+  },
+  {
+   "step": "transfer gas float to session key",
+   "hash": "0xc58608f8083cfebc9e1e565129d9b25844bd1f9beecde5357f35db24c9237c88",
+   "from": "0x030e513b96a0b419942f4d6ecb250f172344585e",
+   "block": 5333730
+  },
+  {
+   "step": "createTaskEscrowFor",
+   "hash": "0x331406386f839da3edf0feb009f754d67b46d9869656d700b3b395b334306b18",
+   "from": "0x3b3782e2e81e5ee80354b489c0a54f4e3e0a5c67",
+   "block": 5333732
+  },
+  {
+   "step": "revokeSession",
+   "hash": "0x50f66ad326684bb417ca688a647a058685637af9927eb7c3226572ee64d2c194",
+   "from": "0x030e513b96a0b419942f4d6ecb250f172344585e",
+   "block": 5333735
+  },
+  {
+   "step": "cancelTask",
+   "hash": "0x4d0d170713bef4cbd8e55353a15ffcb5b61ce4c57c542b277a9729e22cc15373",
+   "from": "0x030e513b96a0b419942f4d6ecb250f172344585e",
+   "block": 5333738
+  }
+ ]
+}
