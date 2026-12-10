@@ -43,6 +43,8 @@ Mike Anderson
 
 # Aevum Agent Commerce
 
+**Send 1.0 tUSD8 to the payee's address with one wrong character: a plain `transfer` goes through, this escrow reverts. Measured live on chain `44005`, with 18 of 18 live transactions succeeding.**
+
 ### Why I built this
 Autonomous agent and merchant `tUSD8` payments fail in two directions: sending stablecoins blindly to an unverified address invites typos and impersonation, while paying without delivery or quality checks breaks sender trust. I built Aevum Agent Commerce for the **Confirmation of Payee** track to combine pre-flight **ERC-8004 Confirmation of Payee** verification with quality-gated `tUSD8` escrow settlement on QDay Aevum Testnet (Chain `44005`).
 
@@ -60,6 +62,11 @@ On-chain `requireVerifiedPayee` blocks unverified wallets. `nonReentrant` guards
 
 ### Real-world use and monetization
 An agent runs `sdk/precheck.py` before it funds an escrow and gets a go or no-go as exit code 0 or 1. It reads the live escrow and needs no key. The README [Pre-payment check](https://github.com/manderson240/aevum-agent-commerce#pre-payment-check) shows a live run on chain `44005`: allow, then deny over the total cap, deny on an endpoint mismatch, deny an unverified payee, and a ledger that verifies. Nothing charges a fee today. The README [Monetization path](https://github.com/manderson240/aevum-agent-commerce#monetization-path) says where a fee would sit: a basis point fee taken only at `completeTaskWithProof`, so cancelled and refunded escrows pay nothing.
+
+### Measured on chain `44005`
+- Worst case across the live runs: 18 of 18 state changing transactions succeeded. The costliest call used 278,383 gas, and the slowest flow took 15 blocks. No run lost or stranded funds.
+- Guards removed, run live: without the total cap, 1.25 tUSD8 is committed against a 1.0 budget. Without the endpoint check, a wrong host is allowed. Without the payee check, a plain `transfer` to the typo address returns true.
+- Integrity checklist (chain id, addresses, deployed commit `b9bb2f8`, 21 of 21 tx hashes, test counts) with a command per row: README [Measured on chain 44005](https://github.com/manderson240/aevum-agent-commerce#measured-on-chain-44005-2026-12-10).
 
 ### Visual architecture and live console screenshot
 ![Aevum Agent Commerce Architecture](https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/architecture_diagram.png)
