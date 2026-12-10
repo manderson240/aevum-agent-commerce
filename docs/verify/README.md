@@ -1,6 +1,6 @@
-# Explorer source verification for AevumAgentEscrow
+# Explorer source verification
 
-Only the escrow is prepared here. The ERC-8004 registry at `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` was deployed from the companion repo `erc8004-agent-reputation` at commit `86e2bc1`, so its source belongs there.
+Both escrows are prepared here. The ERC-8004 registry at `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` was deployed from the companion repo `erc8004-agent-reputation` at the commit pinned in the main README (`b6cf1a2`), so its source belongs there.
 
 Inputs, all from `src/AevumAgentEscrow.sol` at commit `b9bb2f8` (the commit in `docs/aevum_testnet_deployment.json`, unchanged in `src/` since): solc 0.8.24, `evm_version = shanghai`, optimizer on with 200 runs.
 
@@ -25,3 +25,13 @@ bash docs/verify/verify_escrow.sh
 ```
 
 The script is `docs/verify/verify_escrow.sh`. The endpoint is `POST /api/v2/smart-contracts/{address}/verification/via/standard-input` from [Blockscout](https://github.com/blockscout/blockscout/blob/master/apps/block_scout_web/lib/block_scout_web/controllers/api/v2/verification_controller.ex). Status 200 with a "started" message means it was queued. Then check the address page on the explorer.
+
+## Session escrow
+
+`AevumSessionEscrow` at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` was built from this repo. Its runtime code on chain equals `forge build` output once the two immutable slots are masked, metadata hash included, so I expect a full match. From the repo root:
+
+```bash
+bash docs/verify/verify_session.sh
+```
+
+It runs `forge verify-contract` against the explorer's Blockscout API with solc 0.8.24, `shanghai`, 200 optimizer runs, and the constructor args (tUSD8 address, oracle address) that match the CREATE tx input.
