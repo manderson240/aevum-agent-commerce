@@ -22,7 +22,7 @@ Live proof page, no wallet: https://manderson240.github.io/aevum-agent-commerce/
 | Real-world utility and monetization path | [Pre-payment check](#pre-payment-check): a go or no-go command an agent runs before it funds an escrow, exit code 0 or 1, usable in front of invoice payouts. [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
 | Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited lines, and removed lines that have a later line after them, are detected). `revokeSession` and `cancelTask` revoke. Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
 
-Source verification on the explorer is not done. It is a step I have not run, prepared in [`docs/verify/`](docs/verify/README.md), and I expect a partial match. The session key contract is deployed at [`0x88b593323c8e0E4ADad9bBB5D59C96229c151b15`](https://explorer-test.qday.info/address/0x88b593323c8e0E4ADad9bBB5D59C96229c151b15) and its source is not verified either.
+Both escrows have their source verified on the QDay explorer since 2026-12-10. The session key contract [`AevumSessionEscrow`](https://explorer-test.qday.info/address/0x88b593323c8e0E4ADad9bBB5D59C96229c151b15#code) is a full match. The first escrow [`AevumAgentEscrow`](https://explorer-test.qday.info/address/0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64#code) is a partial match: the code matches, but the metadata hash differs. Steps are in [`docs/verify/`](docs/verify/README.md).
 
 Read-only commands, values read on 2026-12-05 at block 4962830 (they change as the chain grows). They need [Foundry](https://book.getfoundry.sh/) for `cast` and sign nothing:
 
@@ -189,7 +189,7 @@ This reply comes from the built in sample directory (`source` is `local-director
 
 ## Live QDay Aevum Chain `44005` deployment and receipts
 
-Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starter-kit) (`https://rpc-test.qday.info`, Chain ID `44005`, legacy Type-0 txs, `evm_version = "shanghai"`). Source on the explorer is not verified yet. The exact deployed source commits are linked below and recorded in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json):
+Aligned with [qday-io/aevum-starter-kit](https://github.com/qday-io/aevum-starter-kit) (`https://rpc-test.qday.info`, Chain ID `44005`, legacy Type-0 txs, `evm_version = "shanghai"`). Both escrows have their source verified on the explorer (session escrow full match, first escrow partial match). The exact deployed source commits are linked below and recorded in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json):
 
 - **Participant / Oracle / Registered Worker**: `0x030e513B96A0B419942f4D6ECB250f172344585e`
 - **Live `tUSD8` Token**: [`0x456569838f1d43009A91ebA4263147Afd7233483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483) (`6` decimals, EIP-2612 + EIP-3009)
@@ -290,13 +290,13 @@ uv run pytest -q                           # 32 passed
 
 | Contract | Address on chain `44005` | State |
 |---|---|---|
-| `AevumAgentEscrow` | `0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64` | live, source not yet verified on the explorer |
+| `AevumAgentEscrow` | `0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64` | live, source verified on the explorer (partial match) |
 | `ERC8004AgentRegistry` | `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` | live, from the companion repo |
-| `AevumSessionEscrow` | `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` | live since block 5211318, source not yet verified on the explorer |
+| `AevumSessionEscrow` | `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` | live since block 5211318, source verified on the explorer (full match) |
 
 I deployed the session version with `forge script script/DeploySession.s.sol --rpc-url aevum --legacy --private-key "$PRIVATE_KEY" --broadcast`, with `PRIVATE_KEY` loaded from `.env`. Create tx [`0xd556d87e`](https://explorer-test.qday.info/tx/0xd556d87e207eed3b4d75c84a0719a6b78c78fc05f44a6a6fe3136f12645af939), registry link tx [`0xb20b41a3`](https://explorer-test.qday.info/tx/0xb20b41a3d4fc9c39ced9109047e7b090db97083bc0b9bd82922cd8273ff95f8f). It uses the live tUSD8 token and the registry above, with `requireVerifiedPayee` on. Its one session key run is under [Executed transactions](#executed-transactions-on-chain-44005).
 
-Explorer verification of the escrow is prepared in [`docs/verify/`](docs/verify/README.md). The runtime code matches the chain except for the immutable slot and the metadata hash, so it is a partial match. The request has not been sent.
+I sent both verification requests on 2026-12-10 with the scripts in [`docs/verify/`](docs/verify/README.md). The explorer API now reports [`AevumSessionEscrow`](https://explorer-test.qday.info/address/0x88b593323c8e0E4ADad9bBB5D59C96229c151b15#code) as fully verified and [`AevumAgentEscrow`](https://explorer-test.qday.info/address/0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64#code) as partially verified, since its runtime code matches except for the immutable slot and the metadata hash.
 
 ---
 

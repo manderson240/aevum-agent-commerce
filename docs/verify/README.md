@@ -1,6 +1,6 @@
 # Explorer source verification
 
-Both escrows are prepared here. The ERC-8004 registry at `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` was deployed from the companion repo `erc8004-agent-reputation` at the commit pinned in the main README (`b6cf1a2`), so its source belongs there.
+Both escrows were verified on 2026-12-10 with the scripts here. The explorer API (`/api/v2/smart-contracts/<address>`) reports the session escrow as fully verified and the first escrow as partially verified. The ERC-8004 registry at `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` was deployed from the companion repo `erc8004-agent-reputation` at the commit pinned in the main README (`b6cf1a2`), so its source belongs there.
 
 Inputs, all from `src/AevumAgentEscrow.sol` at commit `b9bb2f8` (the commit in `docs/aevum_testnet_deployment.json`, unchanged in `src/` since): solc 0.8.24, `evm_version = shanghai`, optimizer on with 200 runs.
 
@@ -28,7 +28,7 @@ The script is `docs/verify/verify_escrow.sh`. The endpoint is `POST /api/v2/smar
 
 ## Session escrow
 
-`AevumSessionEscrow` at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` was built from this repo. Its runtime code on chain equals `forge build` output once the two immutable slots are masked, metadata hash included, so I expect a full match. From the repo root:
+`AevumSessionEscrow` at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` was built from this repo. Its runtime code on chain equals `forge build` output once the two immutable slots are masked, metadata hash included, and the explorer confirmed a full match on 2026-12-10. From the repo root:
 
 ```bash
 bash docs/verify/verify_session.sh
