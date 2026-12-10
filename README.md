@@ -249,7 +249,7 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 | `REQUIRE_VERIFIED_PAYEE` | `true` | Deploy time switch for the ERC-8004 payee gate |
 | `DEMO_ORACLE_PRIVATE_KEY` | a fixed throwaway key (`0x11...11`) | Signs quality proofs in the console demo only |
 | `HOST` / `PORT` | `127.0.0.1` / `8784` | Console bind address |
-| `--keystore <name>` | `~/.foundry/keystores/aevum-deployer` | Encrypted Foundry keystore for `forge script` and `run_live_aevum_settlement.py` |
+| `--keystore <name>` | none | Optional encrypted Foundry keystore for `forge script` and `run_live_aevum_settlement.py`. I signed the deploys with `PRIVATE_KEY` from `.env` instead |
 
 ---
 
@@ -280,7 +280,7 @@ uv run pytest -q                           # 32 passed
 | `ERC8004AgentRegistry` | `0x4595b33f41723c6f70F60adf05A69c8D2AB978e2` | live, from the companion repo |
 | `AevumSessionEscrow` | `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` | live since block 5211318, source not yet verified on the explorer |
 
-I deployed the session version with `forge script script/DeploySession.s.sol --rpc-url aevum --legacy --broadcast`. Create tx [`0xd556d87e`](https://explorer-test.qday.info/tx/0xd556d87e207eed3b4d75c84a0719a6b78c78fc05f44a6a6fe3136f12645af939), registry link tx [`0xb20b41a3`](https://explorer-test.qday.info/tx/0xb20b41a3d4fc9c39ced9109047e7b090db97083bc0b9bd82922cd8273ff95f8f). It uses the live tUSD8 token and the registry above, with `requireVerifiedPayee` on. The live demo, receipts and screenshots above use the first row only.
+I deployed the session version with `forge script script/DeploySession.s.sol --rpc-url aevum --legacy --private-key "$PRIVATE_KEY" --broadcast`, with `PRIVATE_KEY` loaded from `.env`. Create tx [`0xd556d87e`](https://explorer-test.qday.info/tx/0xd556d87e207eed3b4d75c84a0719a6b78c78fc05f44a6a6fe3136f12645af939), registry link tx [`0xb20b41a3`](https://explorer-test.qday.info/tx/0xb20b41a3d4fc9c39ced9109047e7b090db97083bc0b9bd82922cd8273ff95f8f). It uses the live tUSD8 token and the registry above, with `requireVerifiedPayee` on. The live demo, receipts and screenshots above use the first row only.
 
 Explorer verification of the escrow is prepared in [`docs/verify/`](docs/verify/README.md). The runtime code matches the chain except for the immutable slot and the metadata hash, so it is a partial match. The request has not been sent.
 
