@@ -6,13 +6,15 @@ A `tUSD8` escrow that checks who you pay before it locks funds and releases them
 
 Demo video (179 s, 2560x1440): https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/aevum_commerce_demo.mp4
 
+Live proof page, no wallet: https://manderson240.github.io/aevum-agent-commerce/ reads the payee check, the contracts and every receipt straight from chain `44005` in your browser ([`docs/index.html`](docs/index.html)).
+
 ---
 
 ## For judges
 
 | Organizer criterion | Evidence |
 |---|---|
-| UX and presentation | Web console `app/payee_ui.py` ([screenshot](docs/payee_ui_screenshot.png)), one command `docker run`, [architecture diagram](docs/architecture_diagram.png), 179 s demo video |
+| UX and presentation | [Live proof page](https://manderson240.github.io/aevum-agent-commerce/) with no wallet, web console `app/payee_ui.py` ([screenshot](docs/payee_ui_screenshot.png)), one command `docker run`, [architecture diagram](docs/architecture_diagram.png), 179 s demo video |
 | Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
 | README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
 | Innovation | Payee check and oracle signed quality gate in one escrow. Delivery hash commitment blocks a unilateral cancel. Proofs are bound to chain id and contract |

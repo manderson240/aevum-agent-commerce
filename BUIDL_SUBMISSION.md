@@ -64,6 +64,8 @@ On-chain `requireVerifiedPayee` blocks unverified wallets. `nonReentrant` guards
 ![Confirmation of Payee Web Console Screenshot](https://raw.githubusercontent.com/manderson240/aevum-agent-commerce/main/docs/payee_ui_screenshot.png)
 
 ### Live QDay Aevum Chain `44005` deployment and receipts
+Live proof page, no wallet: [https://manderson240.github.io/aevum-agent-commerce/](https://manderson240.github.io/aevum-agent-commerce/) reads the payee check, the contracts and every receipt below from the chain in your browser.
+
 Explorer source verification of the escrow is prepared in `docs/verify/` and not yet sent. Exact deployed contract commits are linked below (full JSON receipts in `docs/aevum_testnet_deployment.json`):
 - **Participant / Oracle / Registered Worker**: `0x030e513B96A0B419942f4D6ECB250f172344585e`
 - **Live `ERC8004AgentRegistry`**: [`0x4595b33f41723c6f70F60adf05A69c8D2AB978e2`](https://explorer-test.qday.info/address/0x4595b33f41723c6f70F60adf05A69c8D2AB978e2) ([Source commit `b6cf1a2`](https://github.com/manderson240/erc8004-agent-reputation/blob/b6cf1a28173d55d6282b1cb227b3c40f934e6650/src/ERC8004AgentRegistry.sol), CREATE Tx: [`0xfbf843e0...`](https://explorer-test.qday.info/tx/0xfbf843e0c4b3cb807872fabca096f8883bd3413d81dc193675af703163f2670d))

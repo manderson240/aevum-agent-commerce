@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aevum Agent Commerce: live proof on chain 44005</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #1b1f24; }
+  h1 { font-size: 1.5rem; margin-bottom: .2rem; } h2 { font-size: 1.15rem; margin-top: 2rem; }
+  .sub { color: #57606a; margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  td, th { border-bottom: 1px solid #d0d7de; padding: .35rem .4rem; text-align: left; vertical-align: top; }
+  code, .mono { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; }
+  .ok { color: #1a7f37; font-weight: 600; } .bad { color: #cf222e; font-weight: 600; } .wait { color: #9a6700; }
+  input { font: 13px ui-monospace, monospace; width: 28rem; max-width: 100%; padding: .3rem; }
+  button { padding: .3rem .8rem; } .card { border: 1px solid #d0d7de; border-radius: 6px; padding: .8rem 1rem; margin-top: .6rem; }
+</style>
+</head>
+<body>
+<h1>Aevum Agent Commerce</h1>
+<p class="sub">Live proof page. Everything below is read from QDay Aevum testnet (chain 44005) in your browser over the public RPC. No wallet, no server, nothing is signed.</p>
+<p>Repo: <a href="https://github.com/manderson240/aevum-agent-commerce">github.com/manderson240/aevum-agent-commerce</a>. RPC: <code>https://rpc-test.qday.info</code>. Explorer: <a href="https://explorer-test.qday.info">explorer-test.qday.info</a>.</p>
+
+<h2>1. Confirmation of Payee, live</h2>
+<p>Calls <code>verifyPayee(address)</code> on the ERC-8004 registry, the same check the escrow runs before it locks tUSD8.</p>
+<div class="card">
+  <input id="payee" value="0x030e513B96A0B419942f4D6ECB250f172344585e" aria-label="payee address">
+  <button id="check">Check payee</button>
+  <button id="dead">Try 0x...dEaD</button>
+  <div id="payeeOut" class="mono" style="margin-top:.6rem"></div>
+</div>
+
+<h2>2. Contracts, live state</h2>
+<table id="contracts"><thead><tr><th>Contract</th><th>Address</th><th>Read on chain now</th></tr></thead><tbody></tbody></table>
+
+<h2>3. Receipts, status read from the chain now</h2>
+<p>Hashes come from <a href="aevum_testnet_deployment.json">aevum_testnet_deployment.json</a><span id="sessNote"></span>. Each status is fetched with <code>eth_getTransactionReceipt</code> as this page loads.</p>
+<table id="txs"><thead><tr><th>Step</th><th>Transaction</th><th>Block</th><th>Status</th></tr></thead><tbody></tbody></table>
+
+<script>
+const RPC = "https://rpc-test.qday.info", EXP = "https://explorer-test.qday.info";
+const REGISTRY = "0x4595b33f41723c6f70F60adf05A69c8D2AB978e2";
+const ESCROW = "0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64";
+const SESSION = "0x88b593323c8e0E4ADad9bBB5D59C96229c151b15";
+let rpcId = 0;
+async function rpc(method, params) {
+  const r = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }) });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message);
+  return j.result;
+}
+const call = (to, data) => rpc("eth_call", [{ to, data }, "latest"]);
+const word = (hex, i) => hex.slice(2 + 64 * i, 2 + 64 * (i + 1));
+const big = (hex, i) => BigInt("0x" + word(hex, i));
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function link(href, text) { const a = el("a", text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; }
+function row(tbody, cells) { const tr = el("tr"); for (const c of cells) { const td = el("td"); if (c instanceof Node) td.append(c); else td.textContent = c; tr.append(td); } tbody.append(tr); return tr; }
+
+async function checkPayee(addr) {
+  const out = document.getElementById("payeeOut");
+  out.replaceChildren(el("span", "Reading...", "wait"));
+  if (!/^0x[0-9a-fA-F]{40}$/.test(addr)) { out.replaceChildren(el("span", "Not a 20 byte hex address", "bad")); return; }
+  try {
+    // verifyPayee(address) returns (bool verified, bytes32 agentId, string endpoint, string metadataUri, uint256 reputationEmaBps, uint256 totalEvaluations)
+    const r = await call(REGISTRY, "0x46d0cedf" + addr.slice(2).toLowerCase().padStart(64, "0"));
+    const verified = big(r, 0) === 1n;
+    const strOff = Number(big(r, 2)) / 32, len = Number(big(r, strOff));
+    const bytes = r.slice(2 + 64 * (strOff + 1), 2 + 64 * (strOff + 1) + 2 * len);
+    const endpoint = new TextDecoder().decode(Uint8Array.from((bytes.match(/../g) || []).map(h => parseInt(h, 16))));
+    out.replaceChildren(
+      el("div", verified ? "VERIFIED payee: the escrow will accept it" : "NOT VERIFIED: createTaskEscrow reverts with \"Payee not verified in ERC-8004 registry\"", verified ? "ok" : "bad"),
+      el("div", "agentId 0x" + word(r, 1).slice(0, 16) + "..."),
+      el("div", "endpoint " + (endpoint || "(none)")),
+      el("div", "reputation " + big(r, 4) + " bps, evaluations " + big(r, 5)));
+  } catch (e) { out.replaceChildren(el("span", "RPC error: " + e.message, "bad")); }
+}
+document.getElementById("check").onclick = () => checkPayee(document.getElementById("payee").value.trim());
+document.getElementById("dead").onclick = () => { document.getElementById("payee").value = "0x000000000000000000000000000000000000dEaD"; checkPayee("0x000000000000000000000000000000000000dEaD"); };
+
+async function contracts() {
+  const tb = document.querySelector("#contracts tbody");
+  const items = [["ERC8004AgentRegistry", REGISTRY], ["AevumAgentEscrow", ESCROW], ["AevumSessionEscrow (session keys)", SESSION]];
+  for (const [name, addr] of items) {
+    const tr = row(tb, [name, link(EXP + "/address/" + addr, addr), el("span", "reading...", "wait")]);
+    try {
+      const code = await rpc("eth_getCode", [addr, "latest"]);
+      let note = "code " + ((code.length - 2) / 2) + " bytes";
+      if (addr !== REGISTRY) {
+        const gate = big(await call(addr, "0xb6b46921"), 0) === 1n;
+        const reg = "0x" + word(await call(addr, "0x269ff17e"), 0).slice(24);
+        note += ", requireVerifiedPayee " + gate + ", registry " + (reg.toLowerCase() === REGISTRY.toLowerCase() ? "is the registry above" : reg);
+      }
+      tr.lastChild.replaceChildren(el("span", note, code.length > 2 ? "ok" : "bad"));
+    } catch (e) { tr.lastChild.replaceChildren(el("span", "RPC error: " + e.message, "bad")); }
+  }
+}
+
+async function receipts(file, label) {
+  const tb = document.querySelector("#txs tbody");
+  let d;
+  try { const r = await fetch(file); if (!r.ok) return false; d = await r.json(); } catch { return false; }
+  const list = Array.isArray(d.transactions)
+    ? d.transactions.map(t => [t.function || t.step || "transaction", t.hash || t.tx_hash])
+    : Object.entries(d.transactions).map(([k, v]) => [k, v.tx_hash]);
+  for (const [step, hash] of list) {
+    const tr = row(tb, [label + step, link(EXP + "/tx/" + hash, hash.slice(0, 18) + "..."), "", el("span", "reading...", "wait")]);
+    rpc("eth_getTransactionReceipt", [hash]).then(rc => {
+      if (!rc) { tr.lastChild.replaceChildren(el("span", "not found", "bad")); return; }
+      tr.children[2].textContent = parseInt(rc.blockNumber, 16);
+      const ok = rc.status === "0x1";
+      tr.lastChild.replaceChildren(el("span", ok ? "success" : "reverted", ok ? "ok" : "bad"));
+    }).catch(e => tr.lastChild.replaceChildren(el("span", "RPC error: " + e.message, "bad")));
+  }
+  return true;
+}
+
+contracts();
+checkPayee(document.getElementById("payee").value);
+receipts("aevum_testnet_deployment.json", "").then(() => receipts("aevum_session_receipt.json", "session: ")).then(found => {
+  if (found) document.getElementById("sessNote").textContent = " and aevum_session_receipt.json";
+});
+</script>
+</body>
+</html>
