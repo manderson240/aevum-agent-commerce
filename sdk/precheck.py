@@ -21,7 +21,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from sdk.aevum_agent import AevumAgentCommerce, PayeeConfirmation, match_expected_endpoint
+from sdk.aevum_agent import (
+    AEVUM_DEFAULT_ESCROW_ADDRESS,
+    AevumAgentCommerce,
+    PayeeConfirmation,
+    match_expected_endpoint,
+)
 
 GENESIS = "0" * 64
 
@@ -204,9 +209,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     from app.payee_ui import SAMPLE_DIRECTORY, build_client  # lazy, keeps sdk free of app imports
 
-    sdk, _ = build_client()
+    sdk, live = build_client()
     if a.escrow:
         sdk = AevumAgentCommerce(a.escrow, sdk.rpc_url, sdk.chain_id)
+    elif not a.offline and not live:  # without --offline, read the deployed escrow, not the console placeholder
+        sdk = AevumAgentCommerce(AEVUM_DEFAULT_ESCROW_ADDRESS, sdk.rpc_url, sdk.chain_id)
     conf = sdk.confirm_payee_local(a.payee, SAMPLE_DIRECTORY) if a.offline else sdk.confirm_payee_rpc(a.payee)
     policy = Policy(a.per_task_cap, a.total_cap, frozenset(a.allow_payee))
     out = precheck(conf, a.amount, policy, ledger, a.expected_endpoint)

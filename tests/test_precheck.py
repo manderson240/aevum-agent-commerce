@@ -209,3 +209,20 @@ def test_revoke_on_a_corrupt_ledger_fails_cleanly(tmp_path: Path) -> None:
     with pytest.raises(LedgerError):
         led.revoke()
     assert main(["x", "--revoke", "--ledger", str(led.path)]) == 1
+
+
+def test_live_mode_without_env_reads_the_deployed_escrow(tmp_path: Path, monkeypatch) -> None:
+    from sdk.aevum_agent import AEVUM_DEFAULT_ESCROW_ADDRESS, AevumAgentCommerce
+
+    monkeypatch.delenv("ESCROW_ADDRESS", raising=False)
+    monkeypatch.delenv("AEVUM_UI_MODE", raising=False)
+    seen: list[str] = []
+
+    def fake_rpc(self: AevumAgentCommerce, payee: str) -> PayeeConfirmation:
+        seen.append(self.escrow_address)
+        return PayeeConfirmation(payee=payee, verified=True, agent_id="0x01", endpoint="https://a/v1", reputation_ema_bps=9200)
+
+    monkeypatch.setattr(AevumAgentCommerce, "confirm_payee_rpc", fake_rpc)
+    payee = "0x030e513B96A0B419942f4D6ECB250f172344585e"
+    assert main([payee, "--amount", "1", "--ledger", str(tmp_path / "l.jsonl")]) == 0
+    assert seen == [AEVUM_DEFAULT_ESCROW_ADDRESS]

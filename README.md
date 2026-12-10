@@ -18,7 +18,7 @@ Live proof page, no wallet: https://manderson240.github.io/aevum-agent-commerce/
 | Demo with visible tx hashes, explorer links and state changes | Video scene 6 lists each hash with its explorer link and the state after the run (payee verified, reputation 9200 bps, 1 evaluation, cancel flow refunded the client). Task states are `ACTIVE`, `DELIVERED`, `COMPLETED` and `REFUNDED`. Every hash is in [Executed transactions](#executed-transactions-on-chain-44005) with a link and in [`docs/aevum_testnet_deployment.json`](docs/aevum_testnet_deployment.json) |
 | README with flowcharts, env vars, testnet addresses, reproduction steps, integration detail with API examples, constraints, roadmap | [Sequence diagram](#1-smart-contracts), [Configuration](#configuration), [addresses](#live-qday-aevum-chain-44005-deployment-and-receipts), [Quickstart](#quickstart), [curl example](#2-python-sdk-chunked-event-reader-and-console-api), [Limits](#limits), [Future roadmap](#future-roadmap) |
 | Innovation | Payee check and oracle signed quality gate in one escrow ([payee check](src/AevumAgentEscrow.sol#L168-L171), [signed gate](src/AevumAgentEscrow.sol#L209-L237), settled on chain in [`0xb4f5369b...`](https://explorer-test.qday.info/tx/0xb4f5369b09372b263a2ef73475621ceb0b2479f6ef4c2771be6c113c9194e108)). Delivery hash commitment blocks a unilateral cancel ([`cancelTask`](src/AevumAgentEscrow.sol#L271-L274), pinned by `test_SubmitDeliveryBlocksCancelAndSettles`). Proofs are bound to chain id and contract ([digest](src/AevumAgentEscrow.sol#L229-L231), pinned by `test_RevertOnInvalidSignatureAndWrongChainId`) |
-| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, deployed at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` on 2026-12-08, and used on chain on 2026-12-09: a session key opened an escrow inside its cap, then the client revoked it ([receipts](#session-key-run-on-aevumsessionescrow-0x88b593323c8e0e4adad9bbb5d59c96229c151b15)). Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 45 Foundry, 32 pytest, 6 fork tests. RPC calls have timeouts and retries |
+| Platform integration (smart accounts, scoped session keys, spending limits, identity) and tested resilient code | Identity: ERC-8004 registry read on every escrow. Scoped session keys with cap, expiry, revocation and a per session worker allowlist: `src/AevumSessionEscrow.sol`, tested, deployed at `0x88b593323c8e0E4ADad9bBB5D59C96229c151b15` on 2026-12-08, and used on chain on 2026-12-09: a session key opened an escrow inside its cap, then the client revoked it ([receipts](#session-key-run-on-aevumsessionescrow-0x88b593323c8e0e4adad9bbb5d59c96229c151b15)). Spending limits: per key cap on chain, and per task and cumulative caps in [`sdk/precheck.py`](#pre-payment-check), which works against the live escrow. `MAX_TASK_TUSD8` in the console. Smart accounts (ERC-4337): not built. Tests: 45 Foundry, 33 pytest, 6 fork tests. RPC calls have timeouts and retries |
 | Real-world utility and monetization path | [Pre-payment check](#pre-payment-check): a go or no-go command an agent runs before it funds an escrow, exit code 0 or 1, usable in front of invoice payouts. [Monetization path](#monetization-path): fee options, who pays, and where it would be used |
 | Safety (least privilege, session expiry, spend caps, revocation, audit trail) | Session key can only open escrows, never cancel, refund or settle. Expiry, cap, `maxLockup`, a quality floor and a worker allowlist the client sets per session are checked on chain, and the allowlist is dead after a revoke or a new authorize. Off chain, `sdk/precheck.py` adds caps, a revoke switch and a hash chained decision log (edited lines, and removed lines that have a later line after them, are detected). `revokeSession` and `cancelTask` revoke. Both were used on chain ([`revokeSession`](https://explorer-test.qday.info/tx/0x50f66ad326684bb417ca688a647a058685637af9927eb7c3226572ee64d2c194), [`cancelTask`](https://explorer-test.qday.info/tx/0x3038cc3b31e9a238673b62ca60a8198d674086a4d542a04efe587ccbb4e7c447)), and the revoked key reads back as an empty session (command below). Audit trail is the on chain events (`TaskCreated`, `TaskDelivered`, `TaskCompleted`, `TaskRefunded`, `SessionAuthorized`, `SessionRevoked`, `SessionWorkerSet`, `SessionSpend`) plus the precheck ledger |
 
@@ -74,7 +74,7 @@ python3 scripts/check_shanghai.py
 # Live QDay Aevum fork tests against real tUSD8 and the real AgentIdentity (Chain 44005, no faucet funds needed)
 forge test --match-path 'test/fork/*' --fork-url aevum -vv
 
-# Python SDK, Confirmation of Payee UI and guardrail and precheck tests (32/32)
+# Python SDK, Confirmation of Payee UI and guardrail and precheck tests (33/33)
 uv sync --all-extras
 uv run pytest -q
 
@@ -104,7 +104,7 @@ Suite result: ok. 4 passed; 0 failed; 0 skipped
 [PASS] test_RealTusd8MetadataAndDomain() (gas: 43795)
 Suite result: ok. 2 passed; 0 failed; 0 skipped
 $ uv run pytest -q
-32 passed in 1.9s
+33 passed in 2.24s
 ```
 
 ![Confirmation of Payee Web Console Screenshot](docs/payee_ui_screenshot.png)
@@ -261,13 +261,28 @@ uv run python -m sdk.precheck x --revoke --ledger precheck_ledger.jsonl   # deny
 uv run python -m sdk.precheck x --verify-ledger --ledger precheck_ledger.jsonl
 ```
 
-Drop `--offline` to read the live registry. `--expected-endpoint https://host/...` adds the host comparison. `tests/test_precheck.py` pins each reason, the cumulative cap across fresh processes, the revoke switch and the tamper cases.
+Drop `--offline` to read the live escrow on chain `44005` (`0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64` unless `--escrow` or `ESCROW_ADDRESS` says otherwise). `--expected-endpoint https://host/...` adds the host comparison.
+
+A live run on 2026-12-10 against chain `44005`, with a fresh ledger and a 1.0 tUSD8 total cap. It needs no key and sends nothing:
+
+```text
+$ uv run python -m sdk.precheck 0x030e513B96A0B419942f4D6ECB250f172344585e --amount 0.5 --total-cap 1 --expected-endpoint https://worker.cohezion.ai/v1 --ledger precheck_ledger.jsonl
+{"allow": true, "reasons": [], "payee": "0x030e513B96A0B419942f4D6ECB250f172344585e", "amount": 0.5}     exit 0
+$ ... same payee, --amount 0.75
+{"allow": false, "reasons": ["over total cap"], ...}                                                        exit 1
+$ ... same payee, --amount 0.25 --expected-endpoint https://other.example/v1
+{"allow": false, "reasons": ["endpoint mismatch"], ...}                                                     exit 1
+$ uv run python -m sdk.precheck 0x000000000000000000000000000000000000dEaD --amount 0.1 --total-cap 1 --ledger precheck_ledger.jsonl
+{"allow": false, "reasons": ["payee not verified"], ...}                                                    exit 1
+$ uv run python -m sdk.precheck x --verify-ledger --ledger precheck_ledger.jsonl
+{"ledger_ok": true, "bad_line": 0}                                                                          exit 0
+``` `tests/test_precheck.py` pins each reason, the cumulative cap across fresh processes, the revoke switch and the tamper cases.
 
 ---
 
 ## Monetization path
 
-Nothing charges a fee today. The deployed escrow pays the full locked amount to the worker. The natural place for revenue is a small basis point fee taken from the amount at `completeTaskWithProof`, paid by the worker out of the escrow, or by the client on top of it. The other option is a flat fee for the Confirmation of Payee lookup and the quality oracle, paid to whoever runs the verifier. I have not picked a rate and have no usage data to base one on. Teams would use the SDK (`sdk/aevum_agent.py`) or the Docker image (`app/payee_ui.py`) in front of invoice payouts, contractor payments and agent tasks. The read path needs no key. A fee would be a new contract version and a new deploy, and would need the verifier oracle to be run by a party other than the buyer.
+Nothing charges a fee today. The deployed escrow pays the full locked amount to the worker. The natural place for revenue is a small basis point fee taken from the amount at `completeTaskWithProof`, paid by the worker out of the escrow, or by the client on top of it. The other option is a flat fee for the Confirmation of Payee lookup and the quality oracle, paid to whoever runs the verifier. I have not picked a rate and have no usage data to base one on. The contract change is small: a `feeBps` and a `feeRecipient` fixed at deploy, and `completeTaskWithProof` pays `amount * feeBps / 10000` to the recipient and the rest to the worker. `cancelTask` and `refundExpiredEscrow` take no fee, so a client pays only for work that passed the quality gate. The precheck ledger above records every attempted payout with its amount, which is the usage data a rate would be set from. Teams would use the SDK (`sdk/aevum_agent.py`) or the Docker image (`app/payee_ui.py`) in front of invoice payouts, contractor payments and agent tasks. The read path needs no key. A fee would be a new contract version and a new deploy, and would need the verifier oracle to be run by a party other than the buyer.
 
 ---
 
@@ -295,7 +310,7 @@ Nothing charges a fee today. The deployed escrow pays the full locked amount to 
 
 ```bash
 forge test --no-match-path 'test/fork/*'   # 45 passed (8 escrow, 25 session key, 12 QDay adapter)
-uv run pytest -q                           # 32 passed
+uv run pytest -q                           # 33 passed
 ```
 
 ## Limits
