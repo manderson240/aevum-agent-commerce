@@ -49,17 +49,20 @@ contract GuardAblationTest is Test {
         escrow.createTaskEscrow(taskId, worker, AMOUNT, block.timestamp + 3600, minQuality);
     }
 
-    function _report(string memory row, uint256 moved) internal {
+    string internal reverted; // revert reason caught by the attack, checked so a 0 is proven to come from the named guard
+
+    function _report(string memory row, uint256 moved, string memory guard) internal {
         console.log(row, "moved", moved);
         assertEq(moved, 0, row);
+        assertEq(reverted, guard, "blocked by a different check than the one named");
     }
 
     /// Payee check: the client funds an escrow for an address that is not in the ERC-8004 registry.
     function test_Ablate_PayeeCheck() public {
         uint256 before = token.balanceOf(client);
         vm.prank(client);
-        try escrow.createTaskEscrow(keccak256("T1"), typoWorker, AMOUNT, block.timestamp + 3600, 8000) {} catch {}
-        _report("payee_check", before - token.balanceOf(client));
+        try escrow.createTaskEscrow(keccak256("T1"), typoWorker, AMOUNT, block.timestamp + 3600, 8000) {} catch Error(string memory why) { reverted = why; }
+        _report("payee_check", before - token.balanceOf(client), "Payee not verified in ERC-8004 registry");
     }
 
     /// Quality floor: the oracle signs a score of 7400 for a task that asked for 8500, and the worker is paid.
@@ -68,8 +71,8 @@ contract GuardAblationTest is Test {
         _open(id, 8500);
         bytes32 out = keccak256("LOW");
         (uint8 v, bytes32 r, bytes32 s) = _sign(oracleKey, id, 7400, out);
-        try escrow.completeTaskWithProof(id, 7400, out, v, r, s) {} catch {}
-        _report("quality_floor", token.balanceOf(worker));
+        try escrow.completeTaskWithProof(id, 7400, out, v, r, s) {} catch Error(string memory why) { reverted = why; }
+        _report("quality_floor", token.balanceOf(worker), "Quality score below requirement");
     }
 
     /// Oracle signature: a proof signed by a key that is not the oracle pays the worker.
@@ -78,8 +81,8 @@ contract GuardAblationTest is Test {
         _open(id, 8000);
         bytes32 out = keccak256("OUT");
         (uint8 v, bytes32 r, bytes32 s) = _sign(0xBAD, id, 9000, out);
-        try escrow.completeTaskWithProof(id, 9000, out, v, r, s) {} catch {}
-        _report("oracle_signature", token.balanceOf(worker));
+        try escrow.completeTaskWithProof(id, 9000, out, v, r, s) {} catch Error(string memory why) { reverted = why; }
+        _report("oracle_signature", token.balanceOf(worker), "Invalid verifier signature");
     }
 
     /// Delivery hash: the worker committed output A, and a proof for a different output B settles the task.
@@ -90,8 +93,8 @@ contract GuardAblationTest is Test {
         escrow.submitDelivery(id, keccak256("A"));
         bytes32 other = keccak256("B");
         (uint8 v, bytes32 r, bytes32 s) = _sign(oracleKey, id, 9000, other);
-        try escrow.completeTaskWithProof(id, 9000, other, v, r, s) {} catch {}
-        _report("delivery_hash", token.balanceOf(worker));
+        try escrow.completeTaskWithProof(id, 9000, other, v, r, s) {} catch Error(string memory why) { reverted = why; }
+        _report("delivery_hash", token.balanceOf(worker), "Deliverable hash mismatch");
     }
 
     /// Cancel lock: after the worker delivered, the client cancels and takes the money back.
@@ -102,8 +105,8 @@ contract GuardAblationTest is Test {
         escrow.submitDelivery(id, keccak256("A"));
         uint256 before = token.balanceOf(client);
         vm.prank(client);
-        try escrow.cancelTask(id) {} catch {}
-        _report("cancel_after_delivery", token.balanceOf(client) - before);
+        try escrow.cancelTask(id) {} catch Error(string memory why) { reverted = why; }
+        _report("cancel_after_delivery", token.balanceOf(client) - before, "Task cannot be cancelled after delivery or settlement");
     }
 
     /// Refund deadline: the client pulls the escrow back an hour before the deadline.
@@ -111,8 +114,8 @@ contract GuardAblationTest is Test {
         bytes32 id = keccak256("T6");
         _open(id, 8000);
         uint256 before = token.balanceOf(client);
-        try escrow.refundExpiredEscrow(id) {} catch {}
-        _report("refund_before_deadline", token.balanceOf(client) - before);
+        try escrow.refundExpiredEscrow(id) {} catch Error(string memory why) { reverted = why; }
+        _report("refund_before_deadline", token.balanceOf(client) - before, "Deadline not yet reached");
     }
 
     /// Creation deadline: the client opens a task whose deadline already passed, then refunds it in the same block.
@@ -122,10 +125,12 @@ contract GuardAblationTest is Test {
         vm.startPrank(client);
         try escrow.createTaskEscrow(id, worker, AMOUNT, block.timestamp - 1, 8000) {
             escrow.refundExpiredEscrow(id);
-        } catch {}
+        } catch Error(string memory why) {
+            reverted = why;
+        }
         vm.stopPrank();
         // the row reports the amount the client could pull back before the worker had any time to work
         (, , uint256 amount, , , AevumAgentEscrow.TaskStatus status, , ) = escrow.tasks(id);
-        _report("past_deadline_at_create", status == AevumAgentEscrow.TaskStatus.REFUNDED ? amount : 0);
+        _report("past_deadline_at_create", status == AevumAgentEscrow.TaskStatus.REFUNDED ? amount : 0, "Deadline must be in future");
     }
 }

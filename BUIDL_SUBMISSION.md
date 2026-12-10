@@ -66,8 +66,8 @@ An agent runs `sdk/precheck.py` before it funds an escrow and gets a go or no-go
 ### Measured on chain `44005`
 - Worst case across the live runs: 21 of 21 transactions succeeded (3 contract creations and 18 calls). The costliest call used 278,383 gas. The slowest flow, settle, took 16 blocks from `approve` to payout. Both escrows hold 0 tUSD8 today, so no run stranded funds. Client, worker and oracle are one address I control in these runs.
 - Guards removed, run live: without the total cap, 1.25 tUSD8 is committed against a 1.0 budget. Without the endpoint check, a wrong host is allowed. Without the payee check, a plain `transfer` to the typo address returns true.
-- Every escrow guard removed one at a time (`bash scripts/ablate_guards.sh`, local Foundry, nothing sent to the chain): each of the 7 guards stops a 1.0 tUSD8 bad payment, and deleting any one lets that payment through.
-- Trade-off: my settle flow used 471,512 gas in 4 transactions against 62,874 for one plain transfer, about 7.5 times, and the payee waits for the oracle (16 blocks in my run).
+- Seven escrow guards removed one at a time (`bash scripts/ablate_guards.sh`, local Foundry, nothing sent to the chain): each one stops a 1.0 tUSD8 bad payment, and deleting any one lets that payment through.
+- Trade-off: my settle flow used 471,512 gas in 4 transactions against 62,874 for one plain transfer, about 7.5 times, and the payee waits for delivery and the oracle (the settle flow took 16 blocks from approve to payout in my run).
 - Integrity checklist (chain id, addresses, deployed commit `b9bb2f8`, 21 of 21 tx hashes, test counts) with a command per row: README [Measured on chain 44005](https://github.com/manderson240/aevum-agent-commerce#measured-on-chain-44005-2026-12-10).
 
 ### Visual architecture and live console screenshot

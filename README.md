@@ -69,21 +69,21 @@ cast call $E "createTaskEscrow(bytes32,address,uint256,uint256,uint256)" $(cast 
 | Endpoint check (`--expected-endpoint`) | 0.25 tUSD8, caller expects `https://other.example/v1` | denied, "endpoint mismatch" | allowed, the payee's real endpoint is never compared |
 | Payee check (ERC-8004 lookup) | 1.0 tUSD8 to the one character typo address | escrow reverts, precheck denies "payee not verified" | a plain `transfer` (no escrow) returns true, the funds go to an unregistered address |
 
-**Every escrow guard, removed one at a time.** `bash scripts/ablate_guards.sh` copies the repo to a temporary folder, deletes one `require` from `src/AevumAgentEscrow.sol`, and reruns the matching attack in [`test/GuardAblation.t.sol`](test/GuardAblation.t.sol) on a local Foundry chain. Nothing is sent to chain `44005`. Each attack is a 1.0 tUSD8 payment that should not happen:
+**Seven escrow guards, removed one at a time.** `bash scripts/ablate_guards.sh` copies the repo to a temporary folder, deletes one `require` from `src/AevumAgentEscrow.sol`, and reruns the matching attack in [`test/GuardAblation.t.sol`](test/GuardAblation.t.sol) on a local Foundry chain. Nothing is sent to chain `44005`. Each attack is a 1.0 tUSD8 payment that should not happen. With the guard in place, each test also checks that the revert came from that guard and not from another check:
 
 | Guard removed (its revert message) | Bad payment the test tries | tUSD8 moved with the guard | Without it |
 |---|---|---|---|
-| "Payee not verified in ERC-8004 registry" | client funds an escrow for an address that is not in the registry | 0 | 1.0 |
+| "Payee not verified in ERC-8004 registry" | client locks funds in an escrow for an address that is not in the registry | 0 | 1.0 |
 | "Quality score below requirement" | oracle signs 7400 for a task that asked for 8500, the worker is paid | 0 | 1.0 |
 | "Invalid verifier signature" | a proof signed by a key that is not the oracle pays the worker | 0 | 1.0 |
 | "Deliverable hash mismatch" | the worker committed output A, a proof for output B pays | 0 | 1.0 |
 | "Task cannot be cancelled after delivery or settlement" | the client cancels after the worker delivered and takes the money back | 0 | 1.0 |
 | "Deadline not yet reached" | the client refunds an hour before the deadline | 0 | 1.0 |
-| "Deadline must be in future" | the client opens a task with a past deadline and refunds it in the same block | 0 | 1.0 |
+| "Deadline must be in future" | the client opens a task with a past deadline and refunds it in the same block, so the worker never had time to work | 0 | 1.0 (back to the client) |
 
-The script printed `0` with the guard and `1000000` (1.0 tUSD8, `6` decimals) without it for all 7 rows on 2026-12-10. Not ablated: the chain id and contract address inside the signed digest. Removing them also changes what the oracle signs, so this kind of test cannot isolate them. `test_RevertOnInvalidSignatureAndWrongChainId` covers them instead.
+The script printed `0` with the guard and `1000000` (1.0 tUSD8, `6` decimals) without it for all 7 rows on 2026-12-10. The escrow has 26 `require` checks in all. Not ablated: the input checks (zero worker, zero amount, quality above 100 percent, duplicate task id), the caller checks (only the worker submits, only the client or worker cancels), the token transfer success checks, the owner and reentrancy checks, and the chain id and contract address inside the signed digest. Removing the last two also changes what the oracle signs, so this kind of test cannot isolate them. `test_RevertOnInvalidSignatureAndWrongChainId` covers them instead.
 
-**Trade-off.** The checks cost gas and a wait. My settle flow used 471,512 gas in 4 transactions (`approve` 55,580, `createTaskEscrow` 239,244, `submitDelivery` 60,993, `completeTaskWithProof` 115,695, read with `cast receipt <hash> gasUsed`). One plain `tUSD8` `transfer` of 1.0 to a new address is 62,874 gas (`cast estimate $T "transfer(address,uint256)" $TYPO 1000000 --from $P --rpc-url $R`). That is about 7.5 times the gas, and the payee is paid only after the oracle signs, 16 blocks later in my run, instead of at once.
+**Trade-off.** The checks cost gas and a wait. My settle flow used 471,512 gas in 4 transactions (`approve` 55,580, `createTaskEscrow` 239,244, `submitDelivery` 60,993, `completeTaskWithProof` 115,695, read with `cast receipt <hash> gasUsed`). One plain `tUSD8` `transfer` of 1.0 to a new address is 62,874 gas (`cast estimate $T "transfer(address,uint256)" $TYPO 1000000 --from $P --rpc-url $R`). That is about 7.5 times the gas (the transfer figure is an estimate, the escrow figures are receipts). The payee is also paid only after delivery and the oracle signature, so in my run the whole settle flow took 16 blocks from `approve` to payout, where a transfer lands in one.
 
 **Integrity checklist.**
 
