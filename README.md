@@ -24,7 +24,7 @@ Live proof page, no wallet: https://manderson240.github.io/aevum-agent-commerce/
 
 Both escrows have their source verified on the QDay explorer since 2026-12-10. The session key contract [`AevumSessionEscrow`](https://explorer-test.qday.info/address/0x88b593323c8e0E4ADad9bBB5D59C96229c151b15#code) is a full match. The first escrow [`AevumAgentEscrow`](https://explorer-test.qday.info/address/0xFF26781D65a8D7589699B6bcd4Cb137Bf67A7d64#code) is a partial match: the code matches, but the metadata hash differs. Steps are in [`docs/verify/`](docs/verify/README.md).
 
-Read-only commands, values read on 2026-12-05 at block 4962830 (they change as the chain grows). They need [Foundry](https://book.getfoundry.sh/) for `cast` and sign nothing:
+Read-only commands, values read on 2026-12-10 at block 5354740 (they change as the chain grows). They need [Foundry](https://book.getfoundry.sh/) for `cast` and sign nothing:
 
 ```bash
 R=https://rpc-test.qday.info
