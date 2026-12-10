@@ -78,7 +78,7 @@ Both escrows have their source verified on the QDay explorer: [`AevumSessionEscr
 ### Verification
 - `forge build --force && python3 scripts/check_shanghai.py`: all `10` compiled runtime and creation bytecode blobs verified Shanghai-safe (`evm_version = "shanghai"`, zero Cancun opcodes).
 - `forge test --no-match-path 'test/fork/*' -vv`: 45 of 45 Foundry tests pass (8 escrow, 25 session key, 12 QDay adapter, including 256 fuzz runs).
-- `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 2 of 2 live QDay Aevum fork tests pass against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`). `forge test --match-path test/fork/QDayAdapterFork.t.sol --fork-url aevum`: 4 of 4 pass against the real `AgentIdentity`.
+- `forge test --match-path 'test/fork/*' --fork-url aevum -vv`: 6 of 6 live QDay Aevum fork tests pass, 2 against real `tUSD8` (`0x456569838f1d43009A91ebA4263147Afd7233483`) and 4 against the real `AgentIdentity`.
 - `uv run pytest -q`: 32 of 32 tests pass (precheck caps, revoke and ledger tamper detection, digest parity, ECDSA recovery, `<=1,000`-block chunking, XSS guard, budget cap, UI HTTP routes and expected endpoint matching).
 - `uv run python scripts/e2e_anvil_demo.py`: Compiles and deploys contracts to a live local Shanghai Anvil EVM, runs `confirm_payee_rpc`, and settles `250.00 tUSD8` on-chain.
 - `docker build -t aevum-agent-commerce . && docker run -p 8784:8784 aevum-agent-commerce`: Verified `/health`, live Chain `44005` `confirmPayee` (`reputation_ema_bps: 9200`, `total_evaluations: 1`), unverified address rejection (`0x...dEaD`), and `/api/activity` event decoding.

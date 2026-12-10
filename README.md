@@ -64,7 +64,7 @@ forge test --no-match-path 'test/fork/*' -vv
 # Shanghai EVM bytecode safety check (required for QDay Aevum)
 python3 scripts/check_shanghai.py
 
-# Live QDay Aevum fork tests against real tUSD8 (Chain 44005, no faucet funds needed)
+# Live QDay Aevum fork tests against real tUSD8 and the real AgentIdentity (Chain 44005, no faucet funds needed)
 forge test --match-path 'test/fork/*' --fork-url aevum -vv
 
 # Python SDK, Confirmation of Payee UI and guardrail and precheck tests (32/32)
@@ -88,11 +88,14 @@ Suite result: ok. 8 passed; 0 failed; 0 skipped
 $ python3 scripts/check_shanghai.py
 OK: 10 bytecode blobs verified Shanghai-safe.
 $ forge test --match-path 'test/fork/*' --fork-url aevum
+[PASS] test_RealAdapterInFreshEscrow() (gas: 1727893)
+[PASS] test_RealAgentClaimAndVerify() (gas: 97072)
+[PASS] test_RealNonexistentAgentIsRefused() (gas: 44568)
+[PASS] test_RealStrangerClaimReverts() (gas: 40832)
+Suite result: ok. 4 passed; 0 failed; 0 skipped
 [PASS] test_ForkConfirmPayeeAndRealTusd8Settlement() (gas: 3487710)
 [PASS] test_RealTusd8MetadataAndDomain() (gas: 43795)
 Suite result: ok. 2 passed; 0 failed; 0 skipped
-$ forge test --match-path test/fork/QDayAdapterFork.t.sol --fork-url aevum
-Suite result: ok. 4 passed; 0 failed; 0 skipped
 $ uv run pytest -q
 32 passed in 1.9s
 ```
